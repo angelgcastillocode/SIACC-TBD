@@ -1,8 +1,5 @@
 /**
- * Auditoría en Tiempo Real — bitacora_auditoria (Triggers AFTER INSERT/UPDATE/DELETE)
- * Endpoints:
- *   GET /api/bitacora?tabla=&accion=&id_registro=&desde=&hasta=&page=&limit=
- *   GET /api/bitacora/<id_bitacora>
+ * Bitácora de Auditoría — Historial de movimientos y trazabilidad de cambios.
  */
 import { api } from "./api.js";
 import {
@@ -18,10 +15,39 @@ import {
   renderPagination,
 } from "./ui.js";
 
+const MODULO_LABELS = {
+  establecimiento: "Establecimientos",
+  actividad: "Actividades económicas",
+  asentamiento: "Asentamientos",
+  tipo_de_vialidad: "Tipos de vialidad",
+};
+
+const ACCION_LABELS = {
+  INSERT: "Alta",
+  UPDATE: "Edición",
+  DELETE: "Baja",
+};
+
 function stringifyVal(val) {
-  if (val === null || val === undefined) return "NULL";
+  if (val === null || val === undefined) return "—";
   if (typeof val === "object") return JSON.stringify(val);
   return String(val);
+}
+
+function formatModulo(tabla) {
+  return MODULO_LABELS[tabla] || tabla || "—";
+}
+
+function formatActor(usuario) {
+  if (!usuario) return "—";
+  const base = String(usuario).split("@")[0];
+  const map = {
+    siacc_admin: "Administrador (siacc_admin)",
+    siacc_capturista: "Operador (siacc_capturista)",
+    siacc_lector: "Consulta (siacc_lector)",
+    root: "Sistema (root)",
+  };
+  return map[base] || base;
 }
 
 function summarizeDiff(row) {
@@ -29,22 +55,28 @@ function summarizeDiff(row) {
   const newObj = row.datos_nuevos && typeof row.datos_nuevos === "object" ? row.datos_nuevos : null;
 
   if (row.accion === "INSERT" && newObj) {
-    return `Alta: ${escapeHtml(newObj.nom_estab || "(sin nombre)")}`;
+    return `Registro creado: <strong>${escapeHtml(
+      newObj.nom_estab || newObj.descripcion_actividad || newObj.nombre_asentamiento || newObj.descripcion_vialidad || `#${row.id_registro}`
+    )}</strong>`;
   }
   if (row.accion === "DELETE" && oldObj) {
-    return `Baja: ${escapeHtml(oldObj.nom_estab || "(sin nombre)")}`;
+    return `Registro eliminado: <strong>${escapeHtml(
+      oldObj.nom_estab || oldObj.descripcion_actividad || oldObj.nombre_asentamiento || oldObj.descripcion_vialidad || `#${row.id_registro}`
+    )}</strong>`;
   }
   if (row.accion === "UPDATE" && oldObj && newObj) {
     const keys = Array.from(new Set([...Object.keys(oldObj), ...Object.keys(newObj)]));
     const changed = keys.filter((k) => stringifyVal(oldObj[k]) !== stringifyVal(newObj[k]));
-    if (!changed.length) return "Sin diferencias detectadas en columnas";
-    return changed
-      .slice(0, 3)
-      .map(
-        (k) =>
-          `<code class="mono">${escapeHtml(k)}</code>: <span class="text-muted">${escapeHtml(stringifyVal(oldObj[k]))}</span> &rarr; <strong>${escapeHtml(stringifyVal(newObj[k]))}</strong>`
-      )
-      .join(" · ") + (changed.length > 3 ? ` (+${changed.length - 3} más)` : "");
+    if (!changed.length) return "Actualización sin cambios visibles";
+    return (
+      changed
+        .slice(0, 3)
+        .map(
+          (k) =>
+            `<code class="mono">${escapeHtml(k)}</code>: <span class="text-muted">${escapeHtml(stringifyVal(oldObj[k]))}</span> &rarr; <strong>${escapeHtml(stringifyVal(newObj[k]))}</strong>`
+        )
+        .join(" · ") + (changed.length > 3 ? ` (+${changed.length - 3} más)` : "")
+    );
   }
   return "—";
 }
@@ -66,25 +98,25 @@ export async function renderBitacora(container) {
 
   container.innerHTML = `
     <section class="kpi-grid" aria-label="Resumen de auditoría">
-      <article class="kpi-card">
-        <span class="kpi-label">Eventos en Bitácora</span>
+      <article class="kpi-card lg-interactive">
+        <span class="kpi-label">Total de Movimientos</span>
         <span id="bit-kpi-total" class="kpi-value">—</span>
-        <span class="kpi-sub">Total con filtros activos</span>
+        <span class="kpi-sub">Eventos registrados con los filtros actuales</span>
       </article>
-      <article class="kpi-card">
-        <span class="kpi-label">INSERT (página)</span>
+      <article class="kpi-card lg-interactive">
+        <span class="kpi-label">Altas (página)</span>
         <span id="bit-kpi-ins" class="kpi-value" style="color: var(--emerald-700);">—</span>
-        <span class="kpi-sub"><code class="mono">trg_establecimiento_after_insert</code></span>
+        <span class="kpi-sub">Nuevos registros incorporados</span>
       </article>
-      <article class="kpi-card">
-        <span class="kpi-label">UPDATE (página)</span>
+      <article class="kpi-card lg-interactive">
+        <span class="kpi-label">Ediciones (página)</span>
         <span id="bit-kpi-upd" class="kpi-value" style="color: var(--amber-700);">—</span>
-        <span class="kpi-sub"><code class="mono">trg_establecimiento_after_update</code></span>
+        <span class="kpi-sub">Actualizaciones de información</span>
       </article>
-      <article class="kpi-card">
-        <span class="kpi-label">DELETE (página)</span>
+      <article class="kpi-card lg-interactive">
+        <span class="kpi-label">Bajas (página)</span>
         <span id="bit-kpi-del" class="kpi-value" style="color: var(--red-700);">—</span>
-        <span class="kpi-sub"><code class="mono">trg_establecimiento_after_delete</code></span>
+        <span class="kpi-sub">Eliminaciones autorizadas</span>
       </article>
     </section>
 
@@ -92,19 +124,19 @@ export async function renderBitacora(container) {
       <div class="card-header">
         <div class="card-title-wrap">
           <h2 class="card-title">
-            Registro Automático de Auditoría (<code class="mono">bitacora_auditoria</code>)
-            <span class="badge badge-ok">Triggers Activos</span>
+            Historial de Movimientos y Trazabilidad
+            <span class="badge badge-ok">En vivo</span>
           </h2>
           <p class="card-subtitle">
-            Cada operación DML sobre <code class="mono">establecimiento</code> guarda instantáneas JSON <code class="mono">OLD</code> y <code class="mono">NEW</code> automáticamente en MySQL.
+            Consulta quién realizó cada alta, modificación o baja y revisa el detalle anterior y posterior de cada registro.
           </p>
         </div>
         <div class="toolbar-actions">
           <label class="switch-inline" for="bit-autorefresh">
             <input id="bit-autorefresh" type="checkbox" />
-            <span>Auto-refrescar (5s)</span>
+            <span>Auto-actualizar (5s)</span>
           </label>
-          <button id="bit-refresh" class="btn btn-primary btn-sm" type="button">
+          <button id="bit-refresh" class="btn btn-primary btn-sm lg-interactive" type="button">
             ${ICONS.refresh}
             <span>Actualizar</span>
           </button>
@@ -114,24 +146,27 @@ export async function renderBitacora(container) {
       <div class="card-body">
         <form id="bit-filter-form" class="toolbar" novalidate>
           <div class="field field-sm">
-            <label for="bit-tabla">Tabla</label>
+            <label for="bit-tabla">Catálogo / Módulo</label>
             <select id="bit-tabla" class="select">
-              <option value="">Todas</option>
-              <option value="establecimiento">establecimiento</option>
+              <option value="">Todos</option>
+              <option value="establecimiento">Establecimientos</option>
+              <option value="actividad">Actividades económicas</option>
+              <option value="asentamiento">Asentamientos</option>
+              <option value="tipo_de_vialidad">Tipos de vialidad</option>
             </select>
           </div>
           <div class="field field-sm">
-            <label for="bit-accion">Acción</label>
+            <label for="bit-accion">Tipo de movimiento</label>
             <select id="bit-accion" class="select">
-              <option value="">Todas</option>
-              <option value="INSERT">INSERT</option>
-              <option value="UPDATE">UPDATE</option>
-              <option value="DELETE">DELETE</option>
+              <option value="">Todos</option>
+              <option value="INSERT">Alta</option>
+              <option value="UPDATE">Edición</option>
+              <option value="DELETE">Baja</option>
             </select>
           </div>
           <div class="field field-sm">
             <label for="bit-idreg">ID Registro</label>
-            <input id="bit-idreg" class="input input-mono" type="text" placeholder="Ej. 99999101" />
+            <input id="bit-idreg" class="input input-mono" type="text" placeholder="Ej. 9900001" />
           </div>
           <div class="field field-sm">
             <label for="bit-desde">Desde</label>
@@ -151,7 +186,7 @@ export async function renderBitacora(container) {
             </select>
           </div>
           <div class="toolbar-actions">
-            <button id="bit-clear" class="btn btn-secondary btn-sm" type="button">Limpiar</button>
+            <button id="bit-clear" class="btn btn-secondary btn-sm lg-interactive" type="button">Limpiar</button>
           </div>
         </form>
       </div>
@@ -182,7 +217,7 @@ export async function renderBitacora(container) {
   async function loadBitacora(page = 1, { quiet = false } = {}) {
     state.page = page;
     state.limit = Number(el.limit.value) || 25;
-    if (!quiet) el.table.innerHTML = renderLoading();
+    if (!quiet) el.table.innerHTML = renderLoading("Consultando historial de movimientos...");
 
     try {
       const res = await api.get("/api/bitacora", {
@@ -203,8 +238,8 @@ export async function renderBitacora(container) {
 
       if (!state.rows.length) {
         el.table.innerHTML = renderEmpty(
-          "Sin eventos de auditoría",
-          "Realice un alta, edición o baja en el Módulo 4 para observar los triggers en vivo."
+          "Sin movimientos registrados",
+          "No se encontraron eventos con los criterios seleccionados."
         );
         el.pag.innerHTML = "";
         return;
@@ -214,14 +249,14 @@ export async function renderBitacora(container) {
         <table class="data-table">
           <thead>
             <tr>
-              <th># Bitácora</th>
-              <th>Acción</th>
-              <th>Tabla</th>
+              <th>Folio</th>
+              <th>Movimiento</th>
+              <th>Módulo</th>
               <th>ID Registro</th>
-              <th>Resumen Visual (OLD vs NEW)</th>
-              <th>Usuario BD</th>
+              <th>Resumen del Cambio</th>
+              <th>Perfil / Usuario</th>
               <th>Fecha y Hora</th>
-              <th class="text-right">Inspección</th>
+              <th class="text-right">Detalle</th>
             </tr>
           </thead>
           <tbody>
@@ -230,16 +265,16 @@ export async function renderBitacora(container) {
                 (r) => `
               <tr>
                 <td class="cell-mono"><strong>#${fmtNum(r.id_bitacora)}</strong></td>
-                <td><span class="badge ${badgeClassForAccion(r.accion)}">${escapeHtml(r.accion)}</span></td>
-                <td class="cell-mono">${escapeHtml(r.tabla_afectada)}</td>
-                <td class="cell-mono"><strong>${escapeHtml(r.id_registro)}</strong></td>
+                <td><span class="badge ${badgeClassForAccion(r.accion)}">${escapeHtml(ACCION_LABELS[r.accion] || r.accion)}</span></td>
+                <td>${escapeHtml(formatModulo(r.tabla_afectada))}</td>
+                <td class="cell-mono"><strong>#${escapeHtml(r.id_registro)}</strong></td>
                 <td>${summarizeDiff(r)}</td>
-                <td class="cell-mono">${escapeHtml(r.usuario_bd)}</td>
+                <td>${escapeHtml(formatActor(r.usuario_bd))}</td>
                 <td class="cell-mono">${fmtDateTime(r.fecha_hora)}</td>
                 <td class="cell-actions">
-                  <button type="button" class="btn btn-secondary btn-xs" data-diff="${escapeHtml(r.id_bitacora)}">
+                  <button type="button" class="btn btn-secondary btn-xs lg-interactive" data-diff="${escapeHtml(r.id_bitacora)}">
                     ${ICONS.eye}
-                    <span>Comparar OLD / NEW</span>
+                    <span>Ver detalle</span>
                   </button>
                 </td>
               </tr>`
@@ -262,7 +297,7 @@ export async function renderBitacora(container) {
         (p) => loadBitacora(p)
       );
     } catch (err) {
-      el.table.innerHTML = renderEmpty("Error al consultar la bitácora", err.mensaje);
+      el.table.innerHTML = renderEmpty("Acceso restringido o sin datos", err.message);
     }
   }
 
@@ -275,15 +310,15 @@ export async function renderBitacora(container) {
       .map((key) => {
         const hasOld = Object.prototype.hasOwnProperty.call(oldObj, key);
         const hasNew = Object.prototype.hasOwnProperty.call(newObj, key);
-        const oldVal = hasOld ? stringifyVal(oldObj[key]) : "— (NULL)";
-        const newVal = hasNew ? stringifyVal(newObj[key]) : "— (NULL)";
+        const oldVal = hasOld ? stringifyVal(oldObj[key]) : "—";
+        const newVal = hasNew ? stringifyVal(newObj[key]) : "—";
 
         let rowClass = "";
-        let estadoBadge = `<span class="badge badge-slate">Igual</span>`;
+        let estadoBadge = `<span class="badge badge-slate">Sin cambio</span>`;
 
         if (row.accion === "INSERT") {
           rowClass = "diff-added";
-          estadoBadge = `<span class="badge badge-insert">Insertado</span>`;
+          estadoBadge = `<span class="badge badge-insert">Nuevo</span>`;
         } else if (row.accion === "DELETE") {
           rowClass = "diff-removed";
           estadoBadge = `<span class="badge badge-delete">Eliminado</span>`;
@@ -304,29 +339,29 @@ export async function renderBitacora(container) {
       .join("");
 
     const { footerEl } = openModal({
-      kicker: `bitacora_auditoria #${row.id_bitacora} · ${row.tabla_afectada}`,
-      title: `Comparación OLD vs NEW (${row.accion} · ID ${row.id_registro})`,
+      kicker: `Bitácora de Auditoría · Folio #${row.id_bitacora}`,
+      title: `${ACCION_LABELS[row.accion] || row.accion} en ${formatModulo(row.tabla_afectada)} (ID #${row.id_registro})`,
       size: "xl",
       bodyHtml: `
         <div class="detail-kv-grid">
-          <div class="detail-kv-item"><span class="detail-kv-label">Acción</span><span class="detail-kv-val"><span class="badge ${badgeClassForAccion(row.accion)}">${escapeHtml(row.accion)}</span></span></div>
-          <div class="detail-kv-item"><span class="detail-kv-label">Tabla Afectada</span><span class="detail-kv-val mono">${escapeHtml(row.tabla_afectada)}</span></div>
-          <div class="detail-kv-item"><span class="detail-kv-label">ID Registro</span><span class="detail-kv-val mono">${escapeHtml(row.id_registro)}</span></div>
-          <div class="detail-kv-item"><span class="detail-kv-label">Usuario BD</span><span class="detail-kv-val mono">${escapeHtml(row.usuario_bd)}</span></div>
+          <div class="detail-kv-item"><span class="detail-kv-label">Movimiento</span><span class="detail-kv-val"><span class="badge ${badgeClassForAccion(row.accion)}">${escapeHtml(ACCION_LABELS[row.accion] || row.accion)}</span></span></div>
+          <div class="detail-kv-item"><span class="detail-kv-label">Módulo</span><span class="detail-kv-val">${escapeHtml(formatModulo(row.tabla_afectada))}</span></div>
+          <div class="detail-kv-item"><span class="detail-kv-label">ID Registro</span><span class="detail-kv-val mono">#${escapeHtml(row.id_registro)}</span></div>
+          <div class="detail-kv-item"><span class="detail-kv-label">Ejecutado por</span><span class="detail-kv-val">${escapeHtml(formatActor(row.usuario_bd))}</span></div>
           <div class="detail-kv-item"><span class="detail-kv-label">Fecha y Hora</span><span class="detail-kv-val mono">${fmtDateTime(row.fecha_hora)}</span></div>
         </div>
 
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Comparación Campo por Campo</h3>
+            <h3 class="card-title">Comparativo de Campos</h3>
           </div>
           <div class="table-responsive">
             <table class="data-table diff-table">
               <thead>
                 <tr>
-                  <th>Columna</th>
-                  <th>datos_anteriores (OLD)</th>
-                  <th>datos_nuevos (NEW)</th>
+                  <th>Campo</th>
+                  <th>Valor Anterior</th>
+                  <th>Valor Nuevo</th>
                   <th>Estado</th>
                 </tr>
               </thead>
@@ -334,25 +369,13 @@ export async function renderBitacora(container) {
             </table>
           </div>
         </div>
-
-        <div class="diff-raw-grid">
-          <div>
-            <div class="field-hint" style="margin-bottom:4px; font-weight:600;">JSON datos_anteriores (OLD)</div>
-            <pre class="json-pre">${escapeHtml(JSON.stringify(row.datos_anteriores, null, 2))}</pre>
-          </div>
-          <div>
-            <div class="field-hint" style="margin-bottom:4px; font-weight:600;">JSON datos_nuevos (NEW)</div>
-            <pre class="json-pre">${escapeHtml(JSON.stringify(row.datos_nuevos, null, 2))}</pre>
-          </div>
-        </div>
       `,
-      footerHtml: `<button id="diff-close" type="button" class="btn btn-secondary">Cerrar</button>`,
+      footerHtml: `<button id="diff-close" type="button" class="btn btn-secondary lg-interactive">Cerrar</button>`,
     });
 
     footerEl.querySelector("#diff-close").addEventListener("click", closeModal);
   }
 
-  // Filtros y auto-refresco
   [el.tabla, el.accion, el.desde, el.hasta, el.limit].forEach((ctrl) =>
     ctrl.addEventListener("change", () => loadBitacora(1))
   );
@@ -380,7 +403,6 @@ export async function renderBitacora(container) {
 
   await loadBitacora(1);
 
-  // Hook de limpieza al salir de la vista
   return () => {
     if (state.timerId) {
       window.clearInterval(state.timerId);

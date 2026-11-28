@@ -70,12 +70,16 @@ call("operador", "put", f"/api/establecimientos/{E}", 200, {"nom_estab": "ESTAB 
 call("operador", "post", "/api/direcciones", 201, {"id_direccion": D + 1, "id_establecimiento": E, "cve_ent": 30, "cve_mun": 2})
 call("operador", "delete", f"/api/direcciones/{D + 1}", 403)
 call("operador", "delete", f"/api/establecimientos/{E}", 403)
+call("operador", "delete", f"/api/actividades/{ACT}", 403)
+call("operador", "delete", "/api/infraestructura/asentamientos/53471", 403)
 call("operador", "get", "/api/bitacora", 403)
 
 print("\n== ADMIN (siacc_admin): todo ==")
 call("admin", "get", "/api/bitacora?limit=3", 200)
 call("admin", "delete", f"/api/direcciones/{D + 1}", 200)
 call("admin", "delete", f"/api/establecimientos/{E}", 200)
+call("admin", "delete", f"/api/actividades/{ACT}", 200)
+call("admin", "delete", "/api/infraestructura/asentamientos/53471", 409)
 
 print("\n== Auditoría: usuario_bd real ==")
 js = call("admin", "get", f"/api/bitacora?id_registro={E}&limit=20", 200)

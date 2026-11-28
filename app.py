@@ -52,11 +52,15 @@ class SiaccJSONProvider(DefaultJSONProvider):
 
 def create_app():
     app = Flask(__name__, static_folder=None)
+    app.url_map.strict_slashes = False
     app.json = SiaccJSONProvider(app)
     app.json.ensure_ascii = False
     app.json.sort_keys = False
-    CORS(app, resources={r"/api/*": {"origins": "*",
-                                     "allow_headers": ["Content-Type", "Accept", "X-SIACC-Role"]}})
+    CORS(app, resources={r"/api/*": {
+        "origins": "*",
+        "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        "allow_headers": ["Content-Type", "Accept", "X-SIACC-Role"],
+    }})
 
     for bp in (geografia_bp, infraestructura_bp, actividad_bp, establecimientos_bp, auditoria_bp):
         app.register_blueprint(bp)

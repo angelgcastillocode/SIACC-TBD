@@ -112,9 +112,21 @@ delta = acciones_bitacora() - base
 print("      movimientos nuevos en bitácora antes de la baja:", dict(delta))
 assert dict(delta) == {"INSERT": 1, "UPDATE": 1}, delta
 
+# --- Blindaje de integridad referencial (409 mientras E referencia ACT/ASE/VIA)
+call("delete", f"/api/actividades/{ACT}", 409)
+call("delete", f"/api/infraestructura/asentamientos/{ASE}", 409)
+call("delete", f"/api/asentamientos/{ASE}", 409)
+call("delete", f"/api/infraestructura/vialidades/{VIA}", 409)
+
 # --- Limpieza --------------------------------------------------------------------
 call("delete", f"/api/establecimientos/{E}", 200)
 call("delete", f"/api/establecimientos/{E}", 404)
+call("delete", f"/api/actividades/{ACT}", 200)
+call("delete", f"/api/actividades/{ACT}", 404)
+call("delete", f"/api/infraestructura/asentamientos/{ASE}", 200)
+call("delete", f"/api/asentamientos/{ASE}", 404)
+call("delete", f"/api/infraestructura/vialidades/{VIA}", 200)
+call("delete", f"/api/infraestructura/vialidades/{VIA}", 404)
 call("get", f"/api/bitacora?id_registro={E}&limit=10", 200)
 delta = acciones_bitacora() - base
 print("      movimientos nuevos en bitácora tras la baja:", dict(delta))

@@ -1,8 +1,7 @@
 /**
- * Cliente HTTP centralizado para la API SIACC.
- * - Maneja fetch(), query params, JSON y errores de red.
- * - Dispara notificaciones Toast con el `mensaje` exacto de los Stored Procedures.
- * - Actualiza la barra superior de telemetría cuando ocurre una llamada SP/escritura.
+ * Cliente HTTP centralizado para SIACC.
+ * - Gestiona peticiones JSON, encabezados de perfil activo y manejo de errores.
+ * - Presenta notificaciones flotantes Liquid Glass con lenguaje claro de negocio.
  */
 
 const TOAST_ICONS = {
@@ -21,7 +20,7 @@ export class ApiClientError extends Error {
 }
 
 // ---------------------------------------------------------------------------
-// Perfil / Rol activo (se envía en la cabecera X-SIACC-Role en cada petición)
+// Perfil activo (enviado en cabecera X-SIACC-Role en cada petición)
 // ---------------------------------------------------------------------------
 export const ROLE_HEADER = "X-SIACC-Role";
 const ROLE_STORAGE_KEY = "siacc.role";
@@ -30,26 +29,23 @@ const DEFAULT_ROLE = "admin";
 export const ROLES = {
   consulta: {
     label: "Lector / Consulta",
-    dbUser: "siacc_lector",
-    dbRole: "rol_consulta",
-    allowed: ["Consultas", "Vistas", "SP de lectura"],
-    denied: ["Alta / edición", "Bajas", "Bitácora"],
+    allowed: ["Consultas"],
+    denied: ["Altas", "Ediciones", "Bajas", "Bitácora"],
+    summary: "Solo lectura y exploración de catálogos y directorio.",
     tone: "slate",
   },
   operador: {
     label: "Operador / Capturista",
-    dbUser: "siacc_capturista",
-    dbRole: "rol_operador",
     allowed: ["Consultas", "Altas", "Ediciones"],
     denied: ["Bajas", "Bitácora"],
+    summary: "Puede consultar, registrar y editar información (sin bajas ni auditoría).",
     tone: "navy",
   },
   admin: {
     label: "Administrador",
-    dbUser: "siacc_admin",
-    dbRole: "rol_admin",
     allowed: ["Consultas", "Altas", "Ediciones", "Bajas", "Bitácora"],
     denied: [],
+    summary: "Acceso completo: consultas, registros, ediciones, bajas y bitácora.",
     tone: "ok",
   },
 };
@@ -59,7 +55,7 @@ export function getRole() {
   try {
     stored = window.localStorage.getItem(ROLE_STORAGE_KEY);
   } catch {
-    // almacenamiento no disponible: se usa el perfil por defecto
+    // almacenamiento no disponible
   }
   return ROLES[stored] ? stored : DEFAULT_ROLE;
 }
@@ -73,12 +69,63 @@ export function setRole(role) {
   }
 }
 
-export function showToast({ tipo = "info", titulo = "SIACC", mensaje = "", duracion = 5200 }) {
+export function hasPermission(perm, role = getRole()) {
+  return Boolean(ROLES[role]?.allowed?.includes(perm));
+}
+
+export function canDelete(role = getRole()) {
+  return hasPermission("Bajas", role);
+}
+
+export function canEdit(role = getRole()) {
+  return hasPermission("Ediciones", role) || hasPermission("Alta / edición", role);
+}
+
+/**
+ * Convierte cualquier traza técnica del servidor en un mensaje natural de negocio.
+ */
+export function humanizeServerMessage(raw, status = 0) {
+  const text = String(raw || "").trim();
+  if (!text) {
+    return status === 403
+      ? "Tu perfil actual no cuenta con permisos para realizar esta acción."
+      : "No fue posible completar la solicitud.";
+  }
+
+  if (
+    status === 403 ||
+    /command denied|privilegios de mysql|acceso denegado/i.test(text)
+  ) {
+    const roleLabel = ROLES[getRole()]?.label || "actual";
+    return `El perfil «${roleLabel}» no tiene permisos para ejecutar esta acción.`;
+  }
+
+  if (/^error sql|violaci[oó]n de integridad|error de base de datos/i.test(text)) {
+    return "No se pudo completar la operación debido a una restricción de datos relacionados.";
+  }
+
+  return text
+    .replace(/\bsp_[a-z0-9_]+\b/gi, "la operación")
+    .replace(/\bALTA_VIALIDAD\b/g, "el registro de vialidad")
+    .replace(/\bALTA_ASENTAMIENTO\b/g, "el registro de asentamiento")
+    .replace(/\bid_tipo_vialidad\b/g, "ID de vialidad")
+    .replace(/\btipo_de_vialidad\b/g, "el catálogo de vialidades")
+    .replace(/\bdescripcion_vialidad\b/g, "descripción de vialidad")
+    .replace(/\bid_asentamiento\b/g, "ID de asentamiento")
+    .replace(/\bnombre_asentamiento\b/g, "nombre del asentamiento")
+    .replace(/\bClave_Entidad\b/g, "clave de entidad")
+    .replace(/\bid_actividad\b/g, "código de actividad")
+    .replace(/\bid_establecimiento\b/g, "ID de establecimiento")
+    .replace(/\bid_direccion\b/g, "ID de dirección")
+    .replace(/\bid_detalle\b/g, "ID de vialidad");
+}
+
+export function showToast({ tipo = "info", titulo = "SIACC", mensaje = "", duracion = 4800 }) {
   const container = document.getElementById("toast-container");
   if (!container) return;
 
   const toast = document.createElement("div");
-  toast.className = `toast toast-${tipo}`;
+  toast.className = `toast lg-toast lg-floating lg-refract toast-${tipo}`;
   toast.setAttribute("role", tipo === "error" ? "alert" : "status");
 
   const iconHtml = TOAST_ICONS[tipo] || TOAST_ICONS.info;
@@ -111,7 +158,6 @@ export function showToast({ tipo = "info", titulo = "SIACC", mensaje = "", durac
   toast.append(body, closeBtn);
   container.appendChild(toast);
 
-  // Mantener máximo 4 toasts visibles
   while (container.children.length > 4) {
     container.firstElementChild.remove();
   }
@@ -119,20 +165,6 @@ export function showToast({ tipo = "info", titulo = "SIACC", mensaje = "", durac
   if (duracion > 0) {
     window.setTimeout(removeToast, duracion);
   }
-}
-
-function updateTelemetryBar({ ok, endpoint, mensaje, status }) {
-  const bar = document.getElementById("sp-telemetry-bar");
-  const badge = document.getElementById("sp-telemetry-badge");
-  const epEl = document.getElementById("sp-telemetry-endpoint");
-  const msgEl = document.getElementById("sp-telemetry-msg");
-  if (!bar || !badge || !epEl || !msgEl) return;
-
-  bar.hidden = false;
-  badge.className = `badge ${ok ? "badge-ok" : "badge-error"}`;
-  badge.textContent = ok ? `OK (${status})` : `ERROR (${status || "RED"})`;
-  epEl.textContent = endpoint;
-  msgEl.textContent = mensaje;
 }
 
 export function buildQuery(params = {}) {
@@ -148,15 +180,7 @@ export function buildQuery(params = {}) {
 }
 
 /**
- * Ejecuta una petición contra la API Flask (`/api/...`).
- * @param {string} path - Ruta relativa (ej. "/api/actividades").
- * @param {object} [options]
- * @param {string} [options.method="GET"]
- * @param {object} [options.params] - Query params.
- * @param {object} [options.body] - Cuerpo JSON para POST/PUT.
- * @param {boolean} [options.notifyOnSuccess] - Fuerza toast en GET (por defecto true en mutaciones).
- * @param {boolean} [options.silentError=false] - Si true, no lanza toast automático en error.
- * @param {string} [options.spLabel] - Nombre legible del SP/operación para telemetría.
+ * Ejecuta una petición contra la API (`/api/...`).
  */
 export async function apiRequest(path, options = {}) {
   const {
@@ -172,7 +196,6 @@ export async function apiRequest(path, options = {}) {
   const isMutation = upperMethod !== "GET" && upperMethod !== "HEAD";
   const shouldNotifySuccess = notifyOnSuccess ?? isMutation;
   const url = `${path}${params ? buildQuery(params) : ""}`;
-  const label = spLabel || `${upperMethod} ${path}`;
 
   const fetchOpts = {
     method: upperMethod,
@@ -188,13 +211,10 @@ export async function apiRequest(path, options = {}) {
 
   try {
     response = await fetch(url, fetchOpts);
-  } catch (networkErr) {
-    const msg = `Error de red al conectar con el servidor SIACC (${networkErr.message || "sin respuesta"}).`;
+  } catch {
+    const msg = "No se pudo conectar con el servidor. Verifica que el servicio esté activo.";
     if (!silentError) {
-      showToast({ tipo: "error", titulo: "Error de conexión", mensaje: msg, duracion: 7000 });
-    }
-    if (isMutation || shouldNotifySuccess) {
-      updateTelemetryBar({ ok: false, endpoint: label, mensaje: msg, status: 0 });
+      showToast({ tipo: "error", titulo: "Sin conexión", mensaje: msg, duracion: 6500 });
     }
     throw new ApiClientError(msg, 0, null);
   }
@@ -209,40 +229,36 @@ export async function apiRequest(path, options = {}) {
   }
 
   if (!payload || typeof payload !== "object") {
-    const fallback = `Respuesta inesperada del servidor (HTTP ${response.status}).`;
+    const fallback = "El servidor devolvió una respuesta inesperada. Intenta nuevamente.";
     if (!silentError) {
-      showToast({ tipo: "error", titulo: `HTTP ${response.status}`, mensaje: fallback });
+      showToast({ tipo: "error", titulo: "Respuesta no válida", mensaje: fallback });
     }
     throw new ApiClientError(fallback, response.status, null);
   }
 
   if (!response.ok || payload.ok === false) {
-    const errMsg = payload.mensaje || `Operación rechazada (HTTP ${response.status}).`;
+    const cleanErr = humanizeServerMessage(payload.mensaje, response.status);
     if (!silentError) {
       const denied = response.status === 403;
       showToast({
         tipo: "error",
-        titulo: denied
-          ? `Acceso denegado (MySQL) · rol ${getRole()} · HTTP 403`
-          : `${spLabel || "Respuesta MySQL / API"} · HTTP ${response.status}`,
-        mensaje: errMsg,
-        duracion: 8000,
+        titulo: denied ? "Permiso insuficiente" : spLabel || "Operación no completada",
+        mensaje: cleanErr,
+        duracion: 6800,
       });
     }
-    if (isMutation || spLabel) {
-      updateTelemetryBar({ ok: false, endpoint: label, mensaje: errMsg, status: response.status });
-    }
-    throw new ApiClientError(errMsg, response.status, payload.data ?? null);
+    throw new ApiClientError(cleanErr, response.status, payload.data ?? null);
   }
 
+  const cleanOk = humanizeServerMessage(payload.mensaje || "Cambios aplicados correctamente.", response.status);
+  payload.mensaje = cleanOk;
+
   if (shouldNotifySuccess) {
-    const okMsg = payload.mensaje || "Operación ejecutada correctamente.";
     showToast({
       tipo: "ok",
-      titulo: `${spLabel || "Stored Procedure"} · HTTP ${response.status}`,
-      mensaje: okMsg,
+      titulo: spLabel || "Operación exitosa",
+      mensaje: cleanOk,
     });
-    updateTelemetryBar({ ok: true, endpoint: label, mensaje: okMsg, status: response.status });
   }
 
   return payload;

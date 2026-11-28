@@ -1,7 +1,7 @@
 """Módulo 3 - Actividad: listado directo; escritura EXCLUSIVAMENTE vía Stored Procedures."""
 from flask import Blueprint
 
-from config.database import call_procedure, query_all, query_one
+from config.database import call_procedure, query_all, query_one, require_bajas_permission
 from utils.responses import fail, ok, sp_response
 from utils.validation import arg_str, json_body, pagination, to_int, to_str
 
@@ -44,8 +44,14 @@ def insertar_actividad():
     return sp_response(call_procedure("sp_insertar_actividad_segura", [id_act, desc]), 201)
 
 
-@bp.put("/<int:id_actividad>")
+@bp.route("/<int:id_actividad>", methods=["PUT"])
 def actualizar_actividad(id_actividad):
     body = json_body()
     desc = to_str(body.get("descripcion_actividad"), "descripcion_actividad", required=True, max_len=150)
     return sp_response(call_procedure("sp_actualizar_actividad", [id_actividad, desc]))
+
+
+@bp.route("/<int:id_actividad>", methods=["DELETE"])
+def eliminar_actividad(id_actividad):
+    require_bajas_permission()
+    return sp_response(call_procedure("sp_eliminar_actividad", [id_actividad]))

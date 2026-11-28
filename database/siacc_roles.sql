@@ -74,6 +74,8 @@ GRANT 'rol_consulta' TO 'rol_operador';
 
 GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_insertar_actividad_segura          TO 'rol_operador';
 GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_actualizar_actividad               TO 'rol_operador';
+GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_actualizar_asentamiento            TO 'rol_operador';
+GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_actualizar_tipo_vialidad           TO 'rol_operador';
 GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_registrar_establecimiento_completo TO 'rol_operador';
 GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_actualizar_establecimiento         TO 'rol_operador';
 GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_agregar_direccion                  TO 'rol_operador';
@@ -83,10 +85,22 @@ GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_actualizar_detalle_vialidad      
 
 -- ============================================================================
 -- 6. rol_admin  ->  siacc_admin
---    SELECT (incluye bitacora_auditoria) y EXECUTE sobre todos los SP.
+--    SELECT (incluye bitacora_auditoria) y EXECUTE sobre todos los SP,
+--    incluyendo de forma exclusiva los procedimientos de Baja (sp_eliminar_*).
 -- ============================================================================
 GRANT SELECT  ON bd_asentamientos.* TO 'rol_admin';
 GRANT EXECUTE ON bd_asentamientos.* TO 'rol_admin';
+
+GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_eliminar_actividad                 TO 'rol_admin';
+GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_eliminar_asentamiento              TO 'rol_admin';
+GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_eliminar_tipo_vialidad             TO 'rol_admin';
+GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_eliminar_establecimiento           TO 'rol_admin';
+GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_eliminar_direccion                 TO 'rol_admin';
+GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_eliminar_detalle_vialidad          TO 'rol_admin';
+
+GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_eliminar_actividad                 TO 'siacc_admin'@'localhost';
+GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_eliminar_asentamiento              TO 'siacc_admin'@'localhost';
+GRANT EXECUTE ON PROCEDURE bd_asentamientos.sp_eliminar_tipo_vialidad             TO 'siacc_admin'@'localhost';
 
 -- ============================================================================
 -- 7. ASIGNACIÓN Y ACTIVACIÓN DE ROLES (obligatoria en MySQL 8.0)

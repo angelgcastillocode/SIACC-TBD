@@ -1,10 +1,6 @@
 /**
- * Módulo 1 — Geografía y Territorialidad
- * Endpoints:
- *   GET /api/geografia/entidades
- *   GET /api/geografia/municipios
- *   GET /api/geografia/localidades
- *   GET /api/geografia/territorio/rango  (sp_consultar_territorio_rango / BETWEEN)
+ * Módulo 1 — Geografía y Territorio
+ * Consulta de entidades federativas, municipios, localidades y rangos municipales.
  */
 import { api, ApiClientError } from "./api.js";
 import {
@@ -21,7 +17,7 @@ import {
 export async function renderModulo1(container) {
   const state = {
     entidades: [],
-    activeTab: "entidades", // 'entidades' | 'municipios' | 'localidades'
+    activeTab: "entidades",
     munPage: 1,
     munLimit: 25,
     locPage: 1,
@@ -31,39 +27,35 @@ export async function renderModulo1(container) {
 
   container.innerHTML = `
     <section class="kpi-grid" aria-label="Resumen territorial">
-      <article class="kpi-card">
+      <article class="kpi-card lg-interactive">
         <span class="kpi-label">Entidades Federativas</span>
         <span id="m1-kpi-ent" class="kpi-value">—</span>
-        <span class="kpi-sub">Catálogo oficial <code class="mono">entidad</code></span>
+        <span class="kpi-sub">Cobertura nacional disponible</span>
       </article>
-      <article class="kpi-card">
-        <span class="kpi-label">Municipios (filtro)</span>
+      <article class="kpi-card lg-interactive">
+        <span class="kpi-label">Municipios</span>
         <span id="m1-kpi-mun" class="kpi-value">—</span>
-        <span class="kpi-sub">Tabla <code class="mono">municipio</code></span>
+        <span class="kpi-sub">Demarcaciones municipales</span>
       </article>
-      <article class="kpi-card">
-        <span class="kpi-label">Localidades (filtro)</span>
+      <article class="kpi-card lg-interactive">
+        <span class="kpi-label">Localidades</span>
         <span id="m1-kpi-loc" class="kpi-value">—</span>
-        <span class="kpi-sub">Tabla <code class="mono">localidad</code></span>
+        <span class="kpi-sub">Localidades urbanas y rurales</span>
       </article>
-      <article class="kpi-card">
-        <span class="kpi-label">Último rango BETWEEN</span>
+      <article class="kpi-card lg-interactive">
+        <span class="kpi-label">Municipios en Rango</span>
         <span id="m1-kpi-rango" class="kpi-value">—</span>
-        <span class="kpi-sub"><code class="mono">sp_consultar_territorio_rango</code></span>
+        <span class="kpi-sub">Coincidencias del filtro actual</span>
       </article>
     </section>
 
-    <!-- Panel principal de consulta por rangos (BETWEEN) -->
+    <!-- Panel de consulta territorial por intervalo municipal -->
     <section class="card">
       <div class="card-header">
         <div class="card-title-wrap">
-          <h2 class="card-title">
-            Consulta Territorial por Rangos (<code class="mono">BETWEEN</code>)
-            <span class="badge badge-navy">SP Lectura</span>
-          </h2>
+          <h2 class="card-title">Consulta Territorial por Rango Municipal</h2>
           <p class="card-subtitle">
-            Ejecuta <code class="mono">CALL sp_consultar_territorio_rango(p_clave_entidad, p_cve_mun_inicio, p_cve_mun_fin)</code>.
-            Si el rango se ingresa invertido, el procedimiento lo normaliza automáticamente.
+            Filtra municipios dentro de un intervalo de claves municipales y revisa cuántas localidades concentra cada demarcación.
           </p>
         </div>
       </div>
@@ -77,15 +69,15 @@ export async function renderModulo1(container) {
             </select>
           </div>
           <div class="field field-sm">
-            <label for="m1-rango-inicio">Clave Mun. Inicio <span class="req">*</span></label>
+            <label for="m1-rango-inicio">Clave Inicial <span class="req">*</span></label>
             <input id="m1-rango-inicio" class="input input-mono" type="number" min="0" value="1" required />
           </div>
           <div class="field field-sm">
-            <label for="m1-rango-fin">Clave Mun. Fin <span class="req">*</span></label>
+            <label for="m1-rango-fin">Clave Final <span class="req">*</span></label>
             <input id="m1-rango-fin" class="input input-mono" type="number" min="0" value="15" required />
           </div>
           <div class="toolbar-actions">
-            <button id="m1-rango-submit" class="btn btn-primary" type="submit">
+            <button id="m1-rango-submit" class="btn btn-primary lg-interactive" type="submit">
               ${ICONS.filter}
               <span>Consultar Rango</span>
             </button>
@@ -103,7 +95,7 @@ export async function renderModulo1(container) {
       <div class="card-header">
         <div class="card-title-wrap">
           <h2 class="card-title">Explorador de Catálogos Geográficos</h2>
-          <p class="card-subtitle">Consulta directa sobre <code class="mono">entidad</code>, <code class="mono">municipio</code> y <code class="mono">localidad</code></p>
+          <p class="card-subtitle">Navega por entidades federativas, municipios y localidades del país.</p>
         </div>
         <div class="tabs-bar" role="tablist" aria-label="Catálogos geográficos">
           <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-m1-tab="entidades">Entidades</button>
@@ -118,10 +110,10 @@ export async function renderModulo1(container) {
           <div class="toolbar">
             <div class="field">
               <label for="m1-ent-q">Buscar entidad por nombre</label>
-              <input id="m1-ent-q" class="input" type="search" placeholder="Ej. VERACRUZ, JALISCO, PUEBLA..." />
+              <input id="m1-ent-q" class="input" type="search" placeholder="Ej. Veracruz, Jalisco, Puebla..." />
             </div>
             <div class="toolbar-actions">
-              <button id="m1-ent-clear" class="btn btn-secondary btn-sm" type="button">Limpiar</button>
+              <button id="m1-ent-clear" class="btn btn-secondary btn-sm lg-interactive" type="button">Limpiar</button>
             </div>
           </div>
         </div>
@@ -162,7 +154,7 @@ export async function renderModulo1(container) {
         <div class="card-body">
           <div class="toolbar">
             <div class="field field-sm">
-              <label for="m1-loc-mun">Clave Municipio</label>
+              <label for="m1-loc-mun">Clave de Municipio</label>
               <input id="m1-loc-mun" class="input input-mono" type="number" min="1" placeholder="Ej. 1, 87..." />
             </div>
             <div class="field">
@@ -179,11 +171,11 @@ export async function renderModulo1(container) {
               </select>
             </div>
             <div class="toolbar-actions">
-              <button id="m1-loc-btn" class="btn btn-secondary" type="button">${ICONS.search}<span>Buscar</span></button>
+              <button id="m1-loc-btn" class="btn btn-secondary lg-interactive" type="button">${ICONS.search}<span>Buscar</span></button>
             </div>
           </div>
           <p class="field-hint" style="margin: 8px 0 0;">
-            Nota de esquema: <code class="mono">localidad</code> se relaciona por <code class="mono">Clave_Municipio</code> (sin clave de entidad en la tabla oficial).
+            Puedes ingresar una clave municipal específica o buscar directamente por nombre de localidad.
           </p>
         </div>
         <div id="m1-loc-table" class="table-responsive"></div>
@@ -192,7 +184,6 @@ export async function renderModulo1(container) {
     </section>
   `;
 
-  // Referencias DOM
   const el = {
     kpiEnt: container.querySelector("#m1-kpi-ent"),
     kpiMun: container.querySelector("#m1-kpi-mun"),
@@ -239,10 +230,9 @@ export async function renderModulo1(container) {
     btn.addEventListener("click", () => switchTab(btn.dataset.m1Tab));
   });
 
-  // 1) Consulta BETWEEN vía sp_consultar_territorio_rango
   async function runRango(notify = false) {
     el.rangoSubmit.disabled = true;
-    el.rangoResults.innerHTML = renderLoading("Ejecutando sp_consultar_territorio_rango...");
+    el.rangoResults.innerHTML = renderLoading("Consultando municipios en el rango seleccionado...");
     showInlineAlert(el.rangoAlert, { mensaje: "" });
 
     try {
@@ -253,18 +243,21 @@ export async function renderModulo1(container) {
           mun_inicio: el.rangoInicio.value,
           mun_fin: el.rangoFin.value,
         },
-        { notifyOnSuccess: notify, spLabel: "sp_consultar_territorio_rango" }
+        { notifyOnSuccess: notify, spLabel: "Consulta territorial" }
       );
       const rows = res.data || [];
       el.kpiRango.textContent = fmtNum(rows.length);
-      showInlineAlert(el.rangoAlert, {
-        tipo: "ok",
-        titulo: "sp_consultar_territorio_rango",
-        mensaje: res.mensaje,
-      });
+
+      if (notify) {
+        showInlineAlert(el.rangoAlert, {
+          tipo: "ok",
+          titulo: "Consulta completada",
+          mensaje: res.mensaje,
+        });
+      }
 
       if (!rows.length) {
-        el.rangoResults.innerHTML = renderEmpty("Sin municipios en ese rango", "Pruebe otro rango de claves municipales.");
+        el.rangoResults.innerHTML = renderEmpty("Sin municipios en ese rango", "Prueba con otro intervalo de claves municipales.");
         return;
       }
 
@@ -293,7 +286,7 @@ export async function renderModulo1(container) {
                 <td class="cell-actions">
                   <button
                     type="button"
-                    class="btn btn-secondary btn-xs"
+                    class="btn btn-secondary btn-xs lg-interactive"
                     data-ver-loc="${escapeHtml(r.Clave_Municipio)}"
                   >Ver localidades</button>
                 </td>
@@ -315,8 +308,8 @@ export async function renderModulo1(container) {
       el.rangoResults.innerHTML = "";
       showInlineAlert(el.rangoAlert, {
         tipo: "error",
-        titulo: "Validación de rango",
-        mensaje: err instanceof ApiClientError ? err.mensaje : "No se pudo ejecutar la consulta.",
+        titulo: "No se pudo consultar el rango",
+        mensaje: err instanceof ApiClientError ? err.message : "Verifica los parámetros ingresados.",
         focus: true,
       });
     } finally {
@@ -329,7 +322,6 @@ export async function renderModulo1(container) {
     runRango(true);
   });
 
-  // 2) Entidades
   async function loadEntidades() {
     el.entTable.innerHTML = renderLoading();
     try {
@@ -343,7 +335,6 @@ export async function renderModulo1(container) {
           .join("");
         el.rangoEntidad.innerHTML = `<option value="">Todas las entidades</option>${optionsHtml}`;
         el.munEnt.innerHTML = `<option value="">Todas las entidades</option>${optionsHtml}`;
-        // Preseleccionar Veracruz (30) si existe para una demo inicial rápida en BETWEEN
         if (rows.some((r) => Number(r.Clave_Entidad) === 30) && !el.rangoEntidad.dataset.init) {
           el.rangoEntidad.value = "30";
           el.rangoEntidad.dataset.init = "1";
@@ -372,11 +363,11 @@ export async function renderModulo1(container) {
                 <td class="cell-mono">${fmtNum(r.Clave_Entidad)}</td>
                 <td><strong>${escapeHtml(r.Nombre_Entidad)}</strong></td>
                 <td class="cell-actions">
-                  <button type="button" class="btn btn-secondary btn-xs" data-ent-mun="${escapeHtml(r.Clave_Entidad)}">
+                  <button type="button" class="btn btn-secondary btn-xs lg-interactive" data-ent-mun="${escapeHtml(r.Clave_Entidad)}">
                     Municipios
                   </button>
-                  <button type="button" class="btn btn-secondary btn-xs" data-ent-rango="${escapeHtml(r.Clave_Entidad)}">
-                    Usar en BETWEEN
+                  <button type="button" class="btn btn-secondary btn-xs lg-interactive" data-ent-rango="${escapeHtml(r.Clave_Entidad)}">
+                    Consultar rango
                   </button>
                 </td>
               </tr>`
@@ -402,11 +393,10 @@ export async function renderModulo1(container) {
         });
       });
     } catch (err) {
-      el.entTable.innerHTML = renderEmpty("Error al cargar entidades", err.mensaje);
+      el.entTable.innerHTML = renderEmpty("No se pudieron cargar las entidades", err.message);
     }
   }
 
-  // 3) Municipios
   async function loadMunicipios(page = 1) {
     state.munPage = page;
     state.munLimit = Number(el.munLimit.value) || 25;
@@ -449,7 +439,7 @@ export async function renderModulo1(container) {
                 <td class="cell-mono">${fmtNum(r.Clave_Municipio)}</td>
                 <td><strong>${escapeHtml(r.Nombre_Municipio)}</strong></td>
                 <td class="cell-actions">
-                  <button type="button" class="btn btn-secondary btn-xs" data-mun-loc="${escapeHtml(r.Clave_Municipio)}">
+                  <button type="button" class="btn btn-secondary btn-xs lg-interactive" data-mun-loc="${escapeHtml(r.Clave_Municipio)}">
                     Ver localidades
                   </button>
                 </td>
@@ -474,11 +464,10 @@ export async function renderModulo1(container) {
         (p) => loadMunicipios(p)
       );
     } catch (err) {
-      el.munTable.innerHTML = renderEmpty("Error al cargar municipios", err.mensaje);
+      el.munTable.innerHTML = renderEmpty("No se pudieron cargar los municipios", err.message);
     }
   }
 
-  // 4) Localidades
   async function loadLocalidades(page = 1) {
     state.locPage = page;
     state.locLimit = Number(el.locLimit.value) || 25;
@@ -529,11 +518,10 @@ export async function renderModulo1(container) {
         (p) => loadLocalidades(p)
       );
     } catch (err) {
-      el.locTable.innerHTML = renderEmpty("Error al cargar localidades", err.mensaje);
+      el.locTable.innerHTML = renderEmpty("No se pudieron cargar las localidades", err.message);
     }
   }
 
-  // Listeners de búsqueda con debounce
   el.entQ.addEventListener("input", debounce(() => loadEntidades(), 280));
   el.entClear.addEventListener("click", () => {
     el.entQ.value = "";
@@ -554,7 +542,6 @@ export async function renderModulo1(container) {
     }
   });
 
-  // Carga inicial paralela de entidades, conteos rápidos y rango BETWEEN inicial
   await loadEntidades();
   await Promise.allSettled([
     runRango(false),

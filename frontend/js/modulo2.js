@@ -1,19 +1,17 @@
 /**
  * Módulo 2 — Infraestructura Urbana
- * Endpoints (respaldados por sp_gestionar_vialidad_asentamiento):
- *   GET  /api/infraestructura/vialidades
- *   POST /api/infraestructura/vialidades
- *   GET  /api/infraestructura/asentamientos
- *   POST /api/infraestructura/asentamientos
+ * Gestión de tipos de vialidad y asentamientos con códigos postales.
  */
-import { api, ApiClientError } from "./api.js";
+import { ROLES, api, ApiClientError, canDelete, getRole, showToast } from "./api.js";
 import {
   ICONS,
+  closeModal,
   debounce,
   escapeHtml,
   fmtDateTime,
   fmtNum,
   fmtText,
+  openModal,
   renderEmpty,
   renderLoading,
   renderPagination,
@@ -25,34 +23,33 @@ export async function renderModulo2(container) {
     asentPage: 1,
     asentLimit: 25,
     entidades: [],
+    vialidadesRows: [],
+    asentamientosRows: [],
   };
 
   container.innerHTML = `
     <section class="kpi-grid" aria-label="Resumen de infraestructura urbana">
-      <article class="kpi-card">
+      <article class="kpi-card lg-interactive">
         <span class="kpi-label">Tipos de Vialidad</span>
         <span id="m2-kpi-via" class="kpi-value">—</span>
-        <span class="kpi-sub">Catálogo <code class="mono">tipo_de_vialidad</code></span>
+        <span class="kpi-sub">Clasificaciones viales registradas</span>
       </article>
-      <article class="kpi-card">
-        <span class="kpi-label">Asentamientos (filtro)</span>
+      <article class="kpi-card lg-interactive">
+        <span class="kpi-label">Asentamientos</span>
         <span id="m2-kpi-asent" class="kpi-value">—</span>
-        <span class="kpi-sub">Tabla <code class="mono">asentamiento</code></span>
-      </article>
-      <article class="kpi-card">
-        <span class="kpi-label">Procedimiento Almacenado</span>
-        <span class="kpi-value" style="font-size: 0.98rem;">sp_gestionar_vialidad_asentamiento</span>
-        <span class="kpi-sub">Operaciones ALTA / CONSULTAR</span>
+        <span class="kpi-sub">Colonias, fraccionamientos y zonas postales</span>
       </article>
     </section>
 
-    <div class="tabs-bar" role="tablist" aria-label="Catálogos de infraestructura urbana">
-      <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-m2-tab="vialidades">
-        1. Tipos de Vialidad
-      </button>
-      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-m2-tab="asentamientos">
-        2. Asentamientos y Códigos Postales
-      </button>
+    <div>
+      <div class="tabs-bar" role="tablist" aria-label="Catálogos de infraestructura urbana">
+        <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-m2-tab="vialidades">
+          1. Tipos de Vialidad
+        </button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-m2-tab="asentamientos">
+          2. Asentamientos y Códigos Postales
+        </button>
+      </div>
     </div>
 
     <!-- PANEL 1: VIALIDADES -->
@@ -60,25 +57,25 @@ export async function renderModulo2(container) {
       <article class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2 class="card-title">Alta de Tipo de Vialidad <span class="badge badge-ok">SP</span></h2>
-            <p class="card-subtitle">Ejecuta <code class="mono">ALTA_VIALIDAD</code> con validación de ID único.</p>
+            <h2 class="card-title">Nuevo Tipo de Vialidad</h2>
+            <p class="card-subtitle">Registra una nueva clasificación vial para usarla en domicilios comerciales.</p>
           </div>
         </div>
         <div class="card-body">
           <form id="m2-via-form" class="form-grid-compact" novalidate>
             <div class="field">
-              <label for="m2-via-id">ID Tipo de Vialidad <span class="req">*</span></label>
-              <input id="m2-via-id" class="input input-mono" type="number" min="1" placeholder="Ej. 25 (o 1 para probar duplicado)" required />
-              <span class="field-hint">Llave primaria manual. Ingrese un ID nuevo o uno existente para verificar rechazo del SP.</span>
+              <label for="m2-via-id">ID de Vialidad <span class="req">*</span></label>
+              <input id="m2-via-id" class="input input-mono" type="number" min="1" placeholder="Ej. 25" required />
+              <span class="field-hint">Clave numérica única dentro del catálogo de vialidades.</span>
             </div>
             <div class="field">
               <label for="m2-via-desc">Descripción de Vialidad <span class="req">*</span></label>
-              <input id="m2-via-desc" class="input" type="text" maxlength="100" placeholder="Ej. PARQUE INDUSTRIAL, BOULEVARD..." required />
+              <input id="m2-via-desc" class="input" type="text" maxlength="100" placeholder="Ej. Bulevar, Parque Industrial..." required />
             </div>
             <div id="m2-via-alert"></div>
             <div class="form-actions">
-              <button type="reset" class="btn btn-secondary btn-sm">Limpiar</button>
-              <button id="m2-via-submit" type="submit" class="btn btn-emerald">
+              <button type="reset" class="btn btn-secondary btn-sm lg-interactive">Limpiar</button>
+              <button id="m2-via-submit" type="submit" class="btn btn-emerald lg-interactive">
                 ${ICONS.plus}
                 <span>Registrar Vialidad</span>
               </button>
@@ -90,8 +87,8 @@ export async function renderModulo2(container) {
       <article class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2 class="card-title">Catálogo <code class="mono">tipo_de_vialidad</code></h2>
-            <p class="card-subtitle">Consulta vía <code class="mono">CONSULTAR_VIALIDADES</code></p>
+            <h2 class="card-title">Catálogo de Tipos de Vialidad</h2>
+            <p class="card-subtitle">Consulta, edita o da de baja clasificaciones viales.</p>
           </div>
           <div class="toolbar-actions">
             <input id="m2-via-q" class="input" type="search" style="width: 230px;" placeholder="Filtrar vialidades..." aria-label="Filtrar tipos de vialidad" />
@@ -106,19 +103,19 @@ export async function renderModulo2(container) {
       <article class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2 class="card-title">Alta de Asentamiento <span class="badge badge-ok">SP</span></h2>
-            <p class="card-subtitle">Ejecuta <code class="mono">ALTA_ASENTAMIENTO</code> validando FK a <code class="mono">entidad</code>.</p>
+            <h2 class="card-title">Nuevo Asentamiento</h2>
+            <p class="card-subtitle">Registra colonias, fraccionamientos o parques industriales por entidad.</p>
           </div>
         </div>
         <div class="card-body">
           <form id="m2-asent-form" class="form-grid-compact" novalidate>
             <div class="field">
-              <label for="m2-asent-id">ID Asentamiento <span class="req">*</span></label>
-              <input id="m2-asent-id" class="input input-mono" type="number" min="1" placeholder="Ej. 900001 (o 1 para probar duplicado)" required />
+              <label for="m2-asent-id">ID de Asentamiento <span class="req">*</span></label>
+              <input id="m2-asent-id" class="input input-mono" type="number" min="1" placeholder="Ej. 900001" required />
             </div>
             <div class="field">
               <label for="m2-asent-nombre">Nombre del Asentamiento <span class="req">*</span></label>
-              <input id="m2-asent-nombre" class="input" type="text" maxlength="150" placeholder="Ej. RESIDENCIAL LAS ÁNIMAS" required />
+              <input id="m2-asent-nombre" class="input" type="text" maxlength="150" placeholder="Ej. Residencial Las Ánimas" required />
             </div>
             <div class="field">
               <label for="m2-asent-cp">Código Postal</label>
@@ -132,8 +129,8 @@ export async function renderModulo2(container) {
             </div>
             <div id="m2-asent-alert"></div>
             <div class="form-actions">
-              <button type="reset" class="btn btn-secondary btn-sm">Limpiar</button>
-              <button id="m2-asent-submit" type="submit" class="btn btn-emerald">
+              <button type="reset" class="btn btn-secondary btn-sm lg-interactive">Limpiar</button>
+              <button id="m2-asent-submit" type="submit" class="btn btn-emerald lg-interactive">
                 ${ICONS.plus}
                 <span>Registrar Asentamiento</span>
               </button>
@@ -145,8 +142,8 @@ export async function renderModulo2(container) {
       <article class="card">
         <div class="card-header">
           <div class="card-title-wrap">
-            <h2 class="card-title">Catálogo <code class="mono">asentamiento</code></h2>
-            <p class="card-subtitle">Consulta paginada vía <code class="mono">CONSULTAR_ASENTAMIENTOS</code></p>
+            <h2 class="card-title">Directorio de Asentamientos</h2>
+            <p class="card-subtitle">Explora asentamientos por entidad federativa, nombre o código postal.</p>
           </div>
         </div>
         <div class="card-body">
@@ -159,7 +156,7 @@ export async function renderModulo2(container) {
             </div>
             <div class="field">
               <label for="m2-asent-q">Buscar asentamiento</label>
-              <input id="m2-asent-q" class="input" type="search" placeholder="Ej. CENTRO, ANIMAS, REFORMA..." />
+              <input id="m2-asent-q" class="input" type="search" placeholder="Ej. Centro, Ánimas, Reforma..." />
             </div>
             <div class="field field-sm">
               <label for="m2-asent-limit">Por página</label>
@@ -230,9 +227,8 @@ export async function renderModulo2(container) {
     const options = state.entidades
       .map((e) => `<option value="${escapeHtml(e.Clave_Entidad)}">${escapeHtml(e.Clave_Entidad)} · ${escapeHtml(e.Nombre_Entidad)}</option>`)
       .join("");
-    el.asentEnt.innerHTML = `<option value="">Seleccione una entidad...</option>${options}`;
+    el.asentEnt.innerHTML = `<option value="">Selecciona una entidad...</option>${options}`;
     el.asentFilterEnt.innerHTML = `<option value="">Todas las entidades</option>${options}`;
-    // Preseleccionar Veracruz (30) en filtro para consulta ágil inicial
     if (state.entidades.some((e) => Number(e.Clave_Entidad) === 30)) {
       el.asentFilterEnt.value = "30";
       el.asentEnt.value = "30";
@@ -244,19 +240,23 @@ export async function renderModulo2(container) {
     try {
       const res = await api.get("/api/infraestructura/vialidades", { q: el.viaQ.value });
       const rows = res.data || [];
-      if (!el.viaQ.value.trim()) {
-        el.kpiVia.textContent = fmtNum(rows.length);
-      }
+      state.vialidadesRows = rows;
+      el.kpiVia.textContent = fmtNum(res.total ?? rows.length);
       if (!rows.length) {
         el.viaTable.innerHTML = renderEmpty("Sin tipos de vialidad coincidentes");
         return;
       }
+
+      const permiteBaja = canDelete();
+      const roleLabel = ROLES[getRole()]?.label || getRole();
+
       el.viaTable.innerHTML = `
         <table class="data-table">
           <thead>
             <tr>
               <th>ID Vialidad</th>
               <th>Descripción</th>
+              <th class="text-right">Acciones</th>
             </tr>
           </thead>
           <tbody>
@@ -266,21 +266,51 @@ export async function renderModulo2(container) {
               <tr>
                 <td class="cell-mono">${fmtNum(r.id_tipo_vialidad)}</td>
                 <td><strong>${escapeHtml(r.descripcion_vialidad)}</strong></td>
+                <td class="cell-actions">
+                  <button type="button" class="btn btn-secondary btn-xs lg-interactive" data-edit-via="${escapeHtml(r.id_tipo_vialidad)}" title="Editar tipo de vialidad">
+                    ${ICONS.edit}
+                    <span>Editar</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-outline-danger btn-xs lg-interactive"
+                    data-del-via="${escapeHtml(r.id_tipo_vialidad)}"
+                    ${permiteBaja ? "" : "disabled"}
+                    title="${permiteBaja ? "Eliminar tipo de vialidad" : `Disponible solo para Administrador (perfil actual: ${escapeHtml(roleLabel)})`}"
+                  >
+                    ${ICONS.trash}
+                    <span>Eliminar</span>
+                  </button>
+                </td>
               </tr>`
               )
               .join("")}
           </tbody>
         </table>
       `;
+
+      el.viaTable.querySelectorAll("[data-edit-via]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = state.vialidadesRows.find((r) => String(r.id_tipo_vialidad) === btn.dataset.editVia);
+          if (item) openEditVialidadModal(item);
+        });
+      });
+
+      el.viaTable.querySelectorAll("[data-del-via]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = state.vialidadesRows.find((r) => String(r.id_tipo_vialidad) === btn.dataset.delVia);
+          if (item) openDeleteVialidadModal(item);
+        });
+      });
     } catch (err) {
-      el.viaTable.innerHTML = renderEmpty("Error al consultar vialidades", err.mensaje);
+      el.viaTable.innerHTML = renderEmpty("No se pudieron consultar las vialidades", err.message);
     }
   }
 
   async function loadAsentamientos(page = 1) {
     state.asentPage = page;
     state.asentLimit = Number(el.asentLimit.value) || 25;
-    el.asentTable.innerHTML = renderLoading("Consultando asentamientos...");
+    el.asentTable.innerHTML = renderLoading("Cargando asentamientos...");
     try {
       const res = await api.get("/api/infraestructura/asentamientos", {
         entidad: el.asentFilterEnt.value,
@@ -289,13 +319,22 @@ export async function renderModulo2(container) {
         limit: state.asentLimit,
       });
       const rows = res.data || [];
+      state.asentamientosRows = rows;
       el.kpiAsent.textContent = fmtNum(res.total ?? rows.length);
+
+      if (!rows.length && state.asentPage > 1) {
+        await loadAsentamientos(state.asentPage - 1);
+        return;
+      }
 
       if (!rows.length) {
         el.asentTable.innerHTML = renderEmpty("Sin asentamientos encontrados");
         el.asentPag.innerHTML = "";
         return;
       }
+
+      const permiteBaja = canDelete();
+      const roleLabel = ROLES[getRole()]?.label || getRole();
 
       el.asentTable.innerHTML = `
         <table class="data-table">
@@ -306,6 +345,7 @@ export async function renderModulo2(container) {
               <th>Código Postal</th>
               <th>Entidad</th>
               <th>Fecha Registro</th>
+              <th class="text-right">Acciones</th>
             </tr>
           </thead>
           <tbody>
@@ -318,6 +358,22 @@ export async function renderModulo2(container) {
                 <td class="cell-mono">${fmtText(r.codigo_postal)}</td>
                 <td><span class="badge badge-slate">${fmtNum(r.Clave_Entidad)}</span> ${escapeHtml(r.Nombre_Entidad)}</td>
                 <td class="cell-mono">${fmtDateTime(r.fecha_registro)}</td>
+                <td class="cell-actions">
+                  <button type="button" class="btn btn-secondary btn-xs lg-interactive" data-edit-asent="${escapeHtml(r.id_asentamiento)}" title="Editar asentamiento">
+                    ${ICONS.edit}
+                    <span>Editar</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-outline-danger btn-xs lg-interactive"
+                    data-del-asent="${escapeHtml(r.id_asentamiento)}"
+                    ${permiteBaja ? "" : "disabled"}
+                    title="${permiteBaja ? "Eliminar asentamiento" : `Disponible solo para Administrador (perfil actual: ${escapeHtml(roleLabel)})`}"
+                  >
+                    ${ICONS.trash}
+                    <span>Eliminar</span>
+                  </button>
+                </td>
               </tr>`
               )
               .join("")}
@@ -325,17 +381,292 @@ export async function renderModulo2(container) {
         </table>
       `;
 
+      el.asentTable.querySelectorAll("[data-edit-asent]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = state.asentamientosRows.find((r) => String(r.id_asentamiento) === btn.dataset.editAsent);
+          if (item) openEditAsentamientoModal(item);
+        });
+      });
+
+      el.asentTable.querySelectorAll("[data-del-asent]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = state.asentamientosRows.find((r) => String(r.id_asentamiento) === btn.dataset.delAsent);
+          if (item) openDeleteAsentamientoModal(item);
+        });
+      });
+
       renderPagination(
         el.asentPag,
         { total: res.total, pagina: res.pagina, limite: res.limite, count: rows.length },
         (p) => loadAsentamientos(p)
       );
     } catch (err) {
-      el.asentTable.innerHTML = renderEmpty("Error al consultar asentamientos", err.mensaje);
+      el.asentTable.innerHTML = renderEmpty("No se pudieron consultar los asentamientos", err.message);
     }
   }
 
-  // Submit ALTA_VIALIDAD
+  function openEditVialidadModal(item) {
+    const { bodyEl, footerEl } = openModal({
+      kicker: "Infraestructura Urbana · Edición",
+      title: `Editar tipo de vialidad #${item.id_tipo_vialidad}`,
+      bodyHtml: `
+        <form id="m2-edit-via-form" class="form-grid-compact" novalidate>
+          <div class="field">
+            <label for="m2-ev-id">ID de Vialidad</label>
+            <input id="m2-ev-id" class="input input-mono" type="text" value="${escapeHtml(item.id_tipo_vialidad)}" disabled />
+          </div>
+          <div class="field">
+            <label for="m2-ev-desc">Descripción de Vialidad <span class="req">*</span></label>
+            <input id="m2-ev-desc" class="input" type="text" maxlength="100" value="${escapeHtml(item.descripcion_vialidad)}" required />
+          </div>
+          <div id="m2-ev-alert"></div>
+        </form>
+      `,
+      footerHtml: `
+        <button id="m2-ev-cancel" type="button" class="btn btn-secondary lg-interactive">Cancelar</button>
+        <button id="m2-ev-save" type="submit" form="m2-edit-via-form" class="btn btn-primary lg-interactive">Guardar Cambios</button>
+      `,
+    });
+
+    const form = bodyEl.querySelector("#m2-edit-via-form");
+    const descInput = bodyEl.querySelector("#m2-ev-desc");
+    const alertBox = bodyEl.querySelector("#m2-ev-alert");
+    const saveBtn = footerEl.querySelector("#m2-ev-save");
+    footerEl.querySelector("#m2-ev-cancel").addEventListener("click", closeModal);
+
+    descInput.focus();
+    descInput.select();
+
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      saveBtn.disabled = true;
+      showInlineAlert(alertBox, { mensaje: "" });
+      try {
+        await api.put(
+          `/api/infraestructura/vialidades/${encodeURIComponent(item.id_tipo_vialidad)}`,
+          { descripcion_vialidad: descInput.value },
+          { spLabel: "Actualización de vialidad" }
+        );
+        closeModal();
+        await loadVialidades();
+      } catch (err) {
+        showInlineAlert(alertBox, {
+          tipo: "error",
+          titulo: "No se pudo actualizar la vialidad",
+          mensaje: err instanceof ApiClientError ? err.message : "Verifica los datos e intenta nuevamente.",
+          focus: true,
+        });
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
+  function openDeleteVialidadModal(item) {
+    if (!canDelete()) {
+      showToast({
+        tipo: "error",
+        titulo: "Permiso insuficiente",
+        mensaje: "El perfil activo no cuenta con permiso para dar de baja registros. Selecciona el perfil Administrador.",
+      });
+      return;
+    }
+
+    const { bodyEl, footerEl } = openModal({
+      kicker: "Infraestructura Urbana · Baja de registro",
+      title: "Confirmar baja de tipo de vialidad",
+      bodyHtml: `
+        <div class="inline-alert inline-alert-error">
+          <div class="inline-alert-body">
+            <div class="inline-alert-title">¿Deseas eliminar este tipo de vialidad?</div>
+            <div>
+              Se dará de baja el tipo de vialidad <strong>#${escapeHtml(item.id_tipo_vialidad)} — ${escapeHtml(item.descripcion_vialidad)}</strong>.
+              El sistema verificará que no esté en uso por establecimientos o direcciones antes de completar la operación.
+            </div>
+          </div>
+        </div>
+        <div id="m2-del-via-alert"></div>
+      `,
+      footerHtml: `
+        <button id="m2-dv-cancel" type="button" class="btn btn-secondary lg-interactive">Cancelar</button>
+        <button id="m2-dv-confirm" type="button" class="btn btn-danger lg-interactive">
+          ${ICONS.trash}
+          <span>Confirmar Eliminación</span>
+        </button>
+      `,
+    });
+
+    const delAlert = bodyEl.querySelector("#m2-del-via-alert");
+    const confirmBtn = footerEl.querySelector("#m2-dv-confirm");
+    footerEl.querySelector("#m2-dv-cancel").addEventListener("click", closeModal);
+
+    confirmBtn.addEventListener("click", async () => {
+      confirmBtn.disabled = true;
+      showInlineAlert(delAlert, { mensaje: "" });
+      try {
+        const res = await api.delete(`/api/infraestructura/vialidades/${encodeURIComponent(item.id_tipo_vialidad)}`, {
+          spLabel: "Baja de tipo de vialidad",
+        });
+        closeModal();
+        showInlineAlert(el.viaAlert, {
+          tipo: "ok",
+          titulo: "Tipo de vialidad eliminado",
+          mensaje: res.mensaje,
+        });
+        await loadVialidades();
+      } catch (err) {
+        showInlineAlert(delAlert, {
+          tipo: "error",
+          titulo: "No se pudo eliminar el tipo de vialidad",
+          mensaje: err instanceof ApiClientError ? err.message : "No se pudo eliminar el tipo de vialidad.",
+          focus: true,
+        });
+        confirmBtn.disabled = false;
+      }
+    });
+  }
+
+  function openEditAsentamientoModal(item) {
+    const entOpts = state.entidades
+      .map(
+        (e) =>
+          `<option value="${escapeHtml(e.Clave_Entidad)}" ${String(e.Clave_Entidad) === String(item.Clave_Entidad) ? "selected" : ""}>${escapeHtml(e.Clave_Entidad)} · ${escapeHtml(e.Nombre_Entidad)}</option>`
+      )
+      .join("");
+
+    const { bodyEl, footerEl } = openModal({
+      kicker: "Infraestructura Urbana · Edición",
+      title: `Editar asentamiento #${item.id_asentamiento}`,
+      bodyHtml: `
+        <form id="m2-edit-asent-form" class="form-grid-compact" novalidate>
+          <div class="field">
+            <label for="m2-ea-id">ID de Asentamiento</label>
+            <input id="m2-ea-id" class="input input-mono" type="text" value="${escapeHtml(item.id_asentamiento)}" disabled />
+          </div>
+          <div class="field">
+            <label for="m2-ea-nombre">Nombre del Asentamiento <span class="req">*</span></label>
+            <input id="m2-ea-nombre" class="input" type="text" maxlength="150" value="${escapeHtml(item.nombre_asentamiento)}" required />
+          </div>
+          <div class="field">
+            <label for="m2-ea-cp">Código Postal</label>
+            <input id="m2-ea-cp" class="input input-mono" type="text" maxlength="10" value="${escapeHtml(item.codigo_postal || "")}" />
+          </div>
+          <div class="field">
+            <label for="m2-ea-ent">Entidad Federativa <span class="req">*</span></label>
+            <select id="m2-ea-ent" class="select" required>${entOpts}</select>
+          </div>
+          <div id="m2-ea-alert"></div>
+        </form>
+      `,
+      footerHtml: `
+        <button id="m2-ea-cancel" type="button" class="btn btn-secondary lg-interactive">Cancelar</button>
+        <button id="m2-ea-save" type="submit" form="m2-edit-asent-form" class="btn btn-primary lg-interactive">Guardar Cambios</button>
+      `,
+    });
+
+    const form = bodyEl.querySelector("#m2-edit-asent-form");
+    const nombreInput = bodyEl.querySelector("#m2-ea-nombre");
+    const cpInput = bodyEl.querySelector("#m2-ea-cp");
+    const entSel = bodyEl.querySelector("#m2-ea-ent");
+    const alertBox = bodyEl.querySelector("#m2-ea-alert");
+    const saveBtn = footerEl.querySelector("#m2-ea-save");
+    footerEl.querySelector("#m2-ea-cancel").addEventListener("click", closeModal);
+
+    nombreInput.focus();
+    nombreInput.select();
+
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      saveBtn.disabled = true;
+      showInlineAlert(alertBox, { mensaje: "" });
+      try {
+        await api.put(
+          `/api/infraestructura/asentamientos/${encodeURIComponent(item.id_asentamiento)}`,
+          {
+            nombre_asentamiento: nombreInput.value,
+            codigo_postal: cpInput.value || null,
+            clave_entidad: entSel.value,
+          },
+          { spLabel: "Actualización de asentamiento" }
+        );
+        closeModal();
+        await loadAsentamientos(state.asentPage);
+      } catch (err) {
+        showInlineAlert(alertBox, {
+          tipo: "error",
+          titulo: "No se pudo actualizar el asentamiento",
+          mensaje: err instanceof ApiClientError ? err.message : "Verifica los datos ingresados.",
+          focus: true,
+        });
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
+  function openDeleteAsentamientoModal(item) {
+    if (!canDelete()) {
+      showToast({
+        tipo: "error",
+        titulo: "Permiso insuficiente",
+        mensaje: "El perfil activo no cuenta con permiso para dar de baja registros. Selecciona el perfil Administrador.",
+      });
+      return;
+    }
+
+    const { bodyEl, footerEl } = openModal({
+      kicker: "Infraestructura Urbana · Baja de registro",
+      title: "Confirmar baja de asentamiento",
+      bodyHtml: `
+        <div class="inline-alert inline-alert-error">
+          <div class="inline-alert-body">
+            <div class="inline-alert-title">¿Deseas eliminar este asentamiento?</div>
+            <div>
+              Se dará de baja el asentamiento <strong>#${escapeHtml(item.id_asentamiento)} — ${escapeHtml(item.nombre_asentamiento)}</strong>
+              (${escapeHtml(item.Nombre_Entidad || `Entidad ${item.Clave_Entidad}`)}${item.codigo_postal ? `, CP ${escapeHtml(item.codigo_postal)}` : ""}).
+              El sistema verificará que no esté en uso por direcciones o establecimientos antes de completar la operación.
+            </div>
+          </div>
+        </div>
+        <div id="m2-del-asent-alert"></div>
+      `,
+      footerHtml: `
+        <button id="m2-da-cancel" type="button" class="btn btn-secondary lg-interactive">Cancelar</button>
+        <button id="m2-da-confirm" type="button" class="btn btn-danger lg-interactive">
+          ${ICONS.trash}
+          <span>Confirmar Eliminación</span>
+        </button>
+      `,
+    });
+
+    const delAlert = bodyEl.querySelector("#m2-del-asent-alert");
+    const confirmBtn = footerEl.querySelector("#m2-da-confirm");
+    footerEl.querySelector("#m2-da-cancel").addEventListener("click", closeModal);
+
+    confirmBtn.addEventListener("click", async () => {
+      confirmBtn.disabled = true;
+      showInlineAlert(delAlert, { mensaje: "" });
+      try {
+        const res = await api.delete(`/api/infraestructura/asentamientos/${encodeURIComponent(item.id_asentamiento)}`, {
+          spLabel: "Baja de asentamiento",
+        });
+        closeModal();
+        showInlineAlert(el.asentAlert, {
+          tipo: "ok",
+          titulo: "Asentamiento eliminado",
+          mensaje: res.mensaje,
+        });
+        await loadAsentamientos(state.asentPage);
+      } catch (err) {
+        showInlineAlert(delAlert, {
+          tipo: "error",
+          titulo: "No se pudo eliminar el asentamiento",
+          mensaje: err instanceof ApiClientError ? err.message : "No se pudo eliminar el asentamiento.",
+          focus: true,
+        });
+        confirmBtn.disabled = false;
+      }
+    });
+  }
+
   el.viaForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     el.viaSubmit.disabled = true;
@@ -348,11 +679,11 @@ export async function renderModulo2(container) {
           id_tipo_vialidad: el.viaId.value,
           descripcion_vialidad: el.viaDesc.value,
         },
-        { spLabel: "sp_gestionar_vialidad_asentamiento (ALTA_VIALIDAD)" }
+        { spLabel: "Registro de tipo de vialidad" }
       );
       showInlineAlert(el.viaAlert, {
         tipo: "ok",
-        titulo: "Registro confirmado por MySQL",
+        titulo: "Vialidad registrada",
         mensaje: res.mensaje,
       });
       el.viaForm.reset();
@@ -360,8 +691,8 @@ export async function renderModulo2(container) {
     } catch (err) {
       showInlineAlert(el.viaAlert, {
         tipo: "error",
-        titulo: "Validación del Stored Procedure",
-        mensaje: err instanceof ApiClientError ? err.mensaje : "No se pudo registrar.",
+        titulo: "No se pudo registrar la vialidad",
+        mensaje: err instanceof ApiClientError ? err.message : "Revisa los campos obligatorios.",
         focus: true,
       });
     } finally {
@@ -369,7 +700,6 @@ export async function renderModulo2(container) {
     }
   });
 
-  // Submit ALTA_ASENTAMIENTO
   el.asentForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     el.asentSubmit.disabled = true;
@@ -384,11 +714,11 @@ export async function renderModulo2(container) {
           codigo_postal: el.asentCp.value || null,
           clave_entidad: el.asentEnt.value,
         },
-        { spLabel: "sp_gestionar_vialidad_asentamiento (ALTA_ASENTAMIENTO)" }
+        { spLabel: "Registro de asentamiento" }
       );
       showInlineAlert(el.asentAlert, {
         tipo: "ok",
-        titulo: "Registro confirmado por MySQL",
+        titulo: "Asentamiento registrado",
         mensaje: res.mensaje,
       });
       const entSelected = el.asentEnt.value;
@@ -399,8 +729,8 @@ export async function renderModulo2(container) {
     } catch (err) {
       showInlineAlert(el.asentAlert, {
         tipo: "error",
-        titulo: "Validación del Stored Procedure",
-        mensaje: err instanceof ApiClientError ? err.mensaje : "No se pudo registrar.",
+        titulo: "No se pudo registrar el asentamiento",
+        mensaje: err instanceof ApiClientError ? err.message : "Revisa los campos obligatorios.",
         focus: true,
       });
     } finally {
@@ -414,7 +744,6 @@ export async function renderModulo2(container) {
   el.asentQ.addEventListener("input", debounce(() => loadAsentamientos(1), 320));
 
   await Promise.allSettled([loadEntidades(), loadVialidades()]);
-  // Cargar conteo inicial de asentamientos en segundo plano sin bloquear vialidades
   api.get("/api/infraestructura/asentamientos", { entidad: el.asentFilterEnt.value, page: 1, limit: 1 })
     .then((r) => { el.kpiAsent.textContent = fmtNum(r.total); })
     .catch(() => {});

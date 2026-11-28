@@ -1,0 +1,73 @@
+<!--
+  Liquid Glass UI — Progressive SVG Refraction Filters
+  ====================================================
+  Uso recomendado:
+  1. Inyectar este bloque <svg> una sola vez al final de <body> (no ocupa espacio ni captura eventos).
+  2. Aplicar la clase `.lg-refract` junto a `.lg-floating`, `.lg-toast` o `.lg-pill` en elementos
+     flotantes protagonistas (navbars flotantes, docks, píldoras activas, toasts).
+  3. En Chromium se activa automáticamente vía:
+       backdrop-filter: url(#lg-refract) blur(24px) saturate(185%) brightness(1.04);
+     En Safari/Firefox degrada con elegancia al backdrop-filter estándar sin romper el layout.
+  4. REGLA ESTRICTA: nunca aplicar estos filtros a tablas densas (.lg-data), inputs ni texto < 16px.
+-->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="0"
+  height="0"
+  aria-hidden="true"
+  focusable="false"
+  style="position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none;"
+>
+  <defs>
+    <!-- Refracción suave para contenedores flotantes (navbars, docks, toasts) -->
+    <filter id="lg-refract" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feTurbulence
+        type="fractalNoise"
+        baseFrequency="0.012 0.018"
+        numOctaves="2"
+        seed="7"
+        result="rawNoise"
+      />
+      <feGaussianBlur in="rawNoise" stdDeviation="2.5" result="smoothNoise" />
+      <feDisplacementMap
+        in="SourceGraphic"
+        in2="smoothNoise"
+        scale="6"
+        xChannelSelector="R"
+        yChannelSelector="G"
+        result="refracted"
+      />
+      <feSpecularLighting
+        in="smoothNoise"
+        surfaceScale="1.2"
+        specularConstant="0.24"
+        specularExponent="28"
+        lighting-color="#ffffff"
+        result="specular"
+      >
+        <fePointLight x="-80" y="-120" z="180" />
+      </feSpecularLighting>
+      <feComposite in="specular" in2="SourceAlpha" operator="in" result="clippedSpecular" />
+      <feBlend in="refracted" in2="clippedSpecular" mode="screen" />
+    </filter>
+
+    <!-- Variante ultra-sutil para píldoras flotantes y chips activos -->
+    <filter id="lg-refract-pill" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">
+      <feTurbulence
+        type="fractalNoise"
+        baseFrequency="0.015 0.02"
+        numOctaves="2"
+        seed="11"
+        result="rawNoise"
+      />
+      <feGaussianBlur in="rawNoise" stdDeviation="3" result="smoothNoise" />
+      <feDisplacementMap
+        in="SourceGraphic"
+        in2="smoothNoise"
+        scale="3.5"
+        xChannelSelector="R"
+        yChannelSelector="G"
+      />
+    </filter>
+  </defs>
+</svg>

@@ -1,15 +1,8 @@
 /**
- * Módulo 4 — Núcleo de Establecimientos, Direcciones y Detalles de Vialidad
- * Endpoints:
- *   GET    /api/establecimientos                      (vw_establecimientos_detalle)
- *   GET    /api/establecimientos/<id>                 (establecimiento + direcciones + vialidades)
- *   POST   /api/establecimientos                      (sp_registrar_establecimiento_completo)
- *   PUT    /api/establecimientos/<id>                 (sp_actualizar_establecimiento)
- *   DELETE /api/establecimientos/<id>                 (sp_eliminar_establecimiento)
- *   POST/DELETE /api/direcciones                      (sp_agregar_direccion / sp_eliminar_direccion)
- *   POST/DELETE /api/detalles-vialidad                (sp_agregar_detalle_vialidad / sp_eliminar_detalle_vialidad)
+ * Módulo 4 — Establecimientos Comerciales
+ * Directorio comercial, registro integral, edición, bajas y gestión de domicilios y vialidades.
  */
-import { api, ApiClientError } from "./api.js";
+import { ROLES, api, ApiClientError, canDelete, getRole, showToast } from "./api.js";
 import {
   ICONS,
   closeModal,
@@ -54,16 +47,13 @@ export async function renderModulo4(container, { onNavigate } = {}) {
     <section class="card">
       <div class="card-header">
         <div class="card-title-wrap">
-          <h2 class="card-title">
-            Directorio Comercial (<code class="mono">vw_establecimientos_detalle</code>)
-            <span class="badge badge-navy">CRUD vía SP</span>
-          </h2>
+          <h2 class="card-title">Directorio de Establecimientos Comerciales</h2>
           <p class="card-subtitle">
-            Consulte establecimientos con paginación fluida y ejecute altas, ediciones y bajas transaccionales auditadas por triggers.
+            Consulta unidades económicas por ubicación o giro, y gestiona sus datos generales, direcciones y vialidades de acceso.
           </p>
         </div>
         <div class="toolbar-actions">
-          <button id="m4-new-btn" class="btn btn-emerald" type="button">
+          <button id="m4-new-btn" class="btn btn-emerald lg-interactive" type="button">
             ${ICONS.plus}
             <span>Registrar Establecimiento</span>
           </button>
@@ -73,8 +63,8 @@ export async function renderModulo4(container, { onNavigate } = {}) {
       <div class="card-body">
         <form id="m4-filter-form" class="toolbar" novalidate>
           <div class="field">
-            <label for="m4-q">Buscar (nombre, razón social, CLEE)</label>
-            <input id="m4-q" class="input" type="search" placeholder="Ej. ABARROTES, DISTRIBUIDORA, CLEE..." />
+            <label for="m4-q">Buscar (nombre, razón social o clave CLEE)</label>
+            <input id="m4-q" class="input" type="search" placeholder="Ej. Abarrotes, Distribuidora, CLEE..." />
           </div>
           <div class="field">
             <label for="m4-f-ent">Entidad</label>
@@ -85,7 +75,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
           <div class="field">
             <label for="m4-f-mun">Municipio</label>
             <select id="m4-f-mun" class="select" disabled>
-              <option value="">Seleccione una entidad primero</option>
+              <option value="">Selecciona una entidad primero</option>
             </select>
           </div>
           <div class="field">
@@ -104,8 +94,8 @@ export async function renderModulo4(container, { onNavigate } = {}) {
             </select>
           </div>
           <div class="toolbar-actions">
-            <button id="m4-clear-btn" class="btn btn-secondary btn-sm" type="button">Limpiar</button>
-            <button class="btn btn-primary btn-sm" type="submit">${ICONS.search}<span>Filtrar</span></button>
+            <button id="m4-clear-btn" class="btn btn-secondary btn-sm lg-interactive" type="button">Limpiar</button>
+            <button class="btn btn-primary btn-sm lg-interactive" type="submit">${ICONS.search}<span>Filtrar</span></button>
           </div>
         </form>
 
@@ -156,7 +146,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
 
   async function populateMunicipiosSelect(selectEl, claveEntidad, selectedMun = "") {
     if (!claveEntidad) {
-      selectEl.innerHTML = `<option value="">Seleccione una entidad primero</option>`;
+      selectEl.innerHTML = `<option value="">Selecciona una entidad primero</option>`;
       selectEl.disabled = true;
       return;
     }
@@ -166,7 +156,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
       const res = await api.get("/api/geografia/municipios", { entidad: claveEntidad, page: 1, limit: 500 });
       const list = res.data || [];
       selectEl.innerHTML =
-        `<option value="">${list.length ? "Seleccione municipio..." : "Sin municipios"}</option>` +
+        `<option value="">${list.length ? "Selecciona municipio..." : "Sin municipios"}</option>` +
         list
           .map((m) => `<option value="${escapeHtml(m.Clave_Municipio)}">${escapeHtml(m.Clave_Municipio)} · ${escapeHtml(m.Nombre_Municipio)}</option>`)
           .join("");
@@ -175,7 +165,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
         selectEl.value = String(selectedMun);
       }
     } catch {
-      selectEl.innerHTML = `<option value="">Error al cargar municipios</option>`;
+      selectEl.innerHTML = `<option value="">No se pudieron cargar municipios</option>`;
     }
   }
 
@@ -208,7 +198,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
   async function loadEstablecimientos(page = 1) {
     state.page = page;
     state.limit = Number(el.limitSel.value) || 25;
-    el.table.innerHTML = renderLoading("Consultando vw_establecimientos_detalle...");
+    el.table.innerHTML = renderLoading("Cargando directorio de establecimientos...");
 
     try {
       const res = await api.get("/api/establecimientos", {
@@ -223,16 +213,19 @@ export async function renderModulo4(container, { onNavigate } = {}) {
       state.hayMas = Boolean(res.hay_mas);
 
       if (!state.rows.length) {
-        el.table.innerHTML = renderEmpty("Sin establecimientos coincidentes", "Pruebe otros criterios o limpie los filtros.");
+        el.table.innerHTML = renderEmpty("Sin establecimientos coincidentes", "Prueba con otros filtros o limpia la búsqueda.");
         el.pag.innerHTML = "";
         return;
       }
+
+      const permiteBaja = canDelete();
+      const roleLabel = ROLES[getRole()]?.label || getRole();
 
       el.table.innerHTML = `
         <table class="data-table">
           <thead>
             <tr>
-              <th>ID Estab.</th>
+              <th>ID</th>
               <th>Nombre Comercial</th>
               <th>Actividad Económica</th>
               <th>Ubicación (Entidad / Municipio)</th>
@@ -248,7 +241,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
               <tr>
                 <td class="cell-mono">
                   <strong>${fmtNum(r.id_establecimiento)}</strong>
-                  <div class="field-hint mono">Dir #${fmtNum(r.id_direccion)}</div>
+                  <div class="field-hint mono">Dom. #${fmtNum(r.id_direccion)}</div>
                 </td>
                 <td>
                   <div class="cell-truncate" title="${escapeHtml(r.nom_estab)}"><strong>${escapeHtml(r.nom_estab)}</strong></div>
@@ -259,7 +252,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
                 <td>
                   <div class="cell-truncate" title="${escapeHtml(r.descripcion_actividad || "")}">
                     <span class="badge badge-slate">${fmtText(r.id_actividad ?? r.codigo_act)}</span>
-                    ${fmtText(r.descripcion_actividad, "No catalogada")}
+                    ${fmtText(r.descripcion_actividad, "No clasificada")}
                   </div>
                 </td>
                 <td>
@@ -274,17 +267,23 @@ export async function renderModulo4(container, { onNavigate } = {}) {
                 </td>
                 <td><span class="badge badge-navy">${fmtText(r.per_ocu)}</span></td>
                 <td class="cell-actions">
-                  <button type="button" class="btn btn-secondary btn-xs" data-view="${escapeHtml(r.id_establecimiento)}" title="Ver ficha completa y vialidades">
+                  <button type="button" class="btn btn-secondary btn-xs lg-interactive" data-view="${escapeHtml(r.id_establecimiento)}" title="Ver ficha completa y vialidades">
                     ${ICONS.eye}
                     <span>Ficha</span>
                   </button>
-                  <button type="button" class="btn btn-secondary btn-xs" data-edit="${escapeHtml(r.id_establecimiento)}" title="Editar establecimiento">
+                  <button type="button" class="btn btn-secondary btn-xs lg-interactive" data-edit="${escapeHtml(r.id_establecimiento)}" title="Editar establecimiento">
                     ${ICONS.edit}
                     <span>Editar</span>
                   </button>
-                  <button type="button" class="btn btn-outline-danger btn-xs" data-del="${escapeHtml(r.id_establecimiento)}" title="Eliminar establecimiento">
+                  <button
+                    type="button"
+                    class="btn btn-outline-danger btn-xs lg-interactive"
+                    data-del="${escapeHtml(r.id_establecimiento)}"
+                    ${permiteBaja ? "" : "disabled"}
+                    title="${permiteBaja ? "Eliminar establecimiento" : `Disponible solo para Administrador (perfil actual: ${escapeHtml(roleLabel)})`}"
+                  >
                     ${ICONS.trash}
-                    <span>Baja</span>
+                    <span>Eliminar</span>
                   </button>
                 </td>
               </tr>`
@@ -310,13 +309,13 @@ export async function renderModulo4(container, { onNavigate } = {}) {
         (p) => loadEstablecimientos(p)
       );
     } catch (err) {
-      el.table.innerHTML = renderEmpty("Error al consultar establecimientos", err.mensaje);
+      el.table.innerHTML = renderEmpty("No se pudieron consultar los establecimientos", err.message);
     }
   }
 
   function buildEntidadOptions(selected = "") {
     return (
-      `<option value="">Seleccione entidad...</option>` +
+      `<option value="">Selecciona entidad...</option>` +
       catalogs.entidades
         .map(
           (e) =>
@@ -328,7 +327,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
 
   function buildActividadOptions(selected = "") {
     return (
-      `<option value="">Seleccione actividad...</option>` +
+      `<option value="">Selecciona actividad...</option>` +
       catalogs.actividades
         .map(
           (a) =>
@@ -339,51 +338,51 @@ export async function renderModulo4(container, { onNavigate } = {}) {
   }
 
   // ==========================================================================
-  // MODAL DE ALTA COMPLETA (sp_registrar_establecimiento_completo)
+  // MODAL DE REGISTRO DE ESTABLECIMIENTO
   // ==========================================================================
   function openCreateModal() {
     const viaOpts =
-      `<option value="">Seleccione tipo de vialidad...</option>` +
+      `<option value="">Selecciona tipo de vialidad...</option>` +
       catalogs.vialidades
         .map((v) => `<option value="${escapeHtml(v.id_tipo_vialidad)}">${escapeHtml(v.id_tipo_vialidad)} · ${escapeHtml(v.descripcion_vialidad)}</option>`)
         .join("");
 
     const perOcuOpts =
-      `<option value="">— Seleccione —</option>` +
+      `<option value="">— Selecciona —</option>` +
       PERSONAL_OPCIONES.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
 
     const tipoOpts =
-      `<option value="">— Seleccione —</option>` +
+      `<option value="">— Selecciona —</option>` +
       TIPO_UNIECO_OPCIONES.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
 
     const { bodyEl, footerEl } = openModal({
-      kicker: "CALL sp_registrar_establecimiento_completo(...)",
-      title: "Registrar Establecimiento, Dirección y Vialidad",
+      kicker: "Directorio Comercial · Nuevo registro",
+      title: "Registrar establecimiento comercial",
       size: "xl",
       bodyHtml: `
         <form id="m4-create-form" class="form-grid" novalidate>
-          <div class="form-section-title field-span-full">1. Datos del Establecimiento</div>
+          <div class="form-section-title field-span-full">1. Datos Generales del Establecimiento</div>
 
           <div class="field">
-            <label for="c-id-est">ID Establecimiento <span class="req">*</span></label>
+            <label for="c-id-est">ID de Establecimiento <span class="req">*</span></label>
             <input id="c-id-est" class="input input-mono" type="number" min="1" placeholder="Ej. 9900001" required />
           </div>
           <div class="field">
-            <label for="c-id-dir">ID Dirección (opcional)</label>
-            <input id="c-id-dir" class="input input-mono" type="number" min="1" placeholder="Por defecto igual al ID Estab." />
+            <label for="c-id-dir">ID de Dirección (opcional)</label>
+            <input id="c-id-dir" class="input input-mono" type="number" min="1" placeholder="Igual al ID del establecimiento" />
           </div>
           <div class="field">
-            <label for="c-clee">CLEE</label>
+            <label for="c-clee">Clave Estadística (CLEE)</label>
             <input id="c-clee" class="input input-mono" type="text" maxlength="50" placeholder="Ej. 3008743111000001" />
           </div>
 
           <div class="field field-span-2">
-            <label for="c-nom">Nombre del Establecimiento <span class="req">*</span></label>
-            <input id="c-nom" class="input" type="text" placeholder="Ej. DISTRIBUIDORA COMERCIAL DEL GOLFO" required />
+            <label for="c-nom">Nombre Comercial <span class="req">*</span></label>
+            <input id="c-nom" class="input" type="text" placeholder="Ej. Distribuidora Comercial del Golfo" required />
           </div>
           <div class="field">
             <label for="c-raz">Razón Social</label>
-            <input id="c-raz" class="input" type="text" placeholder="Ej. COMERCIAL DEL GOLFO SA DE CV" />
+            <input id="c-raz" class="input" type="text" placeholder="Ej. Comercial del Golfo S.A. de C.V." />
           </div>
 
           <div class="field field-span-2">
@@ -396,7 +395,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
           </div>
 
           <div class="field">
-            <label for="c-tipo-uni">Tipo Unidad Económica</label>
+            <label for="c-tipo-uni">Tipo de Unidad Económica</label>
             <select id="c-tipo-uni" class="select">${tipoOpts}</select>
           </div>
           <div class="field">
@@ -412,18 +411,18 @@ export async function renderModulo4(container, { onNavigate } = {}) {
             <input id="c-www" class="input" type="text" maxlength="100" placeholder="www.empresa.mx" />
           </div>
           <div class="field">
-            <label for="c-fecha">Fecha de Alta (YYYY-MM)</label>
+            <label for="c-fecha">Fecha de Alta (AAAA-MM)</label>
             <input id="c-fecha" class="input input-mono" type="text" maxlength="50" value="2026-11" />
           </div>
 
-          <div class="form-section-title field-span-full">2. Ubicación Geográfica y Dirección</div>
+          <div class="form-section-title field-span-full">2. Ubicación Geográfica y Domicilio</div>
 
           <div class="field">
             <label for="c-ent">Entidad Federativa <span class="req">*</span></label>
             <select id="c-ent" class="select" required>${buildEntidadOptions("30")}</select>
           </div>
           <div class="field">
-            <label for="c-mun">Municipio (filtrado por entidad) <span class="req">*</span></label>
+            <label for="c-mun">Municipio <span class="req">*</span></label>
             <select id="c-mun" class="select" required disabled>
               <option value="">Cargando municipios...</option>
             </select>
@@ -431,22 +430,22 @@ export async function renderModulo4(container, { onNavigate } = {}) {
           <div class="field">
             <label for="c-loc">Localidad (opcional)</label>
             <select id="c-loc" class="select" disabled>
-              <option value="">Seleccione un municipio...</option>
+              <option value="">Selecciona un municipio...</option>
             </select>
           </div>
 
           <div class="field field-span-2">
-            <label for="c-asent-q">Asentamiento (FK obligatoria · filtrado por entidad) <span class="req">*</span></label>
+            <label for="c-asent-q">Asentamiento <span class="req">*</span></label>
             <div class="asentamiento-picker">
               <div class="input-group">
-                <input id="c-asent-q" class="input" type="search" placeholder="Filtrar asentamientos de esta entidad por nombre..." aria-label="Filtrar asentamientos de la entidad" />
-                <button id="c-asent-buscar" type="button" class="btn btn-secondary btn-sm">Buscar</button>
+                <input id="c-asent-q" class="input" type="search" placeholder="Filtrar asentamientos por nombre..." aria-label="Filtrar asentamientos de la entidad" />
+                <button id="c-asent-buscar" type="button" class="btn btn-secondary btn-sm lg-interactive">Buscar</button>
               </div>
               <select id="c-asent" class="select" required>
                 <option value="">Cargando asentamientos...</option>
               </select>
             </div>
-            <span class="field-hint">Muestra hasta 100 coincidencias por consulta para mantener fluidez.</span>
+            <span class="field-hint">Muestra hasta 100 asentamientos coincidentes de la entidad seleccionada.</span>
           </div>
 
           <div class="field">
@@ -466,7 +465,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
             <input id="c-lon" class="input input-mono" type="text" maxlength="50" placeholder="Ej. -96.9102" />
           </div>
 
-          <div class="form-section-title field-span-full">3. Vialidad Principal (<code class="mono">detalle_vialidad</code>)</div>
+          <div class="form-section-title field-span-full">3. Vialidad Principal</div>
 
           <div class="field">
             <label for="c-tipo-via">Tipo de Vialidad <span class="req">*</span></label>
@@ -474,18 +473,18 @@ export async function renderModulo4(container, { onNavigate } = {}) {
           </div>
           <div class="field field-span-2">
             <label for="c-nom-via">Nombre de la Vialidad</label>
-            <input id="c-nom-via" class="input" type="text" placeholder="Ej. AV. LÁZARO CÁRDENAS" />
-            <span class="field-hint">Si se especifica, se inserta automáticamente en <code class="mono">detalle_vialidad</code>.</span>
+            <input id="c-nom-via" class="input" type="text" placeholder="Ej. Av. Lázaro Cárdenas" />
+            <span class="field-hint">Indica el nombre de la calle, avenida o bulevar principal de acceso.</span>
           </div>
 
           <div id="m4-create-alert" class="field-span-full"></div>
         </form>
       `,
       footerHtml: `
-        <button id="c-cancel" type="button" class="btn btn-secondary">Cancelar</button>
-        <button id="c-submit" type="submit" form="m4-create-form" class="btn btn-emerald">
+        <button id="c-cancel" type="button" class="btn btn-secondary lg-interactive">Cancelar</button>
+        <button id="c-submit" type="submit" form="m4-create-form" class="btn btn-emerald lg-interactive">
           ${ICONS.plus}
-          <span>Registrar en MySQL</span>
+          <span>Guardar Establecimiento</span>
         </button>
       `,
     });
@@ -508,7 +507,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
     async function loadAsentamientosForEntity() {
       const ent = entSel.value;
       if (!ent) {
-        asentSel.innerHTML = `<option value="">Seleccione una entidad primero</option>`;
+        asentSel.innerHTML = `<option value="">Selecciona una entidad primero</option>`;
         asentSel.disabled = true;
         return;
       }
@@ -523,7 +522,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
         });
         asentamientosCache = res.data || [];
         asentSel.innerHTML =
-          `<option value="">${asentamientosCache.length ? `Seleccione asentamiento (${fmtNum(res.total)} disp.)...` : "Sin asentamientos coincidentes"}</option>` +
+          `<option value="">${asentamientosCache.length ? `Selecciona asentamiento (${fmtNum(res.total)} disp.)...` : "Sin asentamientos coincidentes"}</option>` +
           asentamientosCache
             .map(
               (a) =>
@@ -532,7 +531,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
             .join("");
         asentSel.disabled = false;
       } catch {
-        asentSel.innerHTML = `<option value="">Error al cargar asentamientos</option>`;
+        asentSel.innerHTML = `<option value="">No se pudieron cargar asentamientos</option>`;
       }
     }
 
@@ -550,7 +549,6 @@ export async function renderModulo4(container, { onNavigate } = {}) {
     asentBuscar.addEventListener("click", loadAsentamientosForEntity);
     asentQ.addEventListener("input", debounce(loadAsentamientosForEntity, 320));
 
-    // Autocompletar CP al elegir asentamiento si el campo CP está vacío
     asentSel.addEventListener("change", () => {
       const chosen = asentamientosCache.find((a) => String(a.id_asentamiento) === asentSel.value);
       if (chosen?.codigo_postal && !cpInput.value.trim()) {
@@ -558,7 +556,6 @@ export async function renderModulo4(container, { onNavigate } = {}) {
       }
     });
 
-    // Inicializar Veracruz (30) por defecto si está seleccionado
     if (entSel.value) {
       onEntidadChange();
     }
@@ -595,7 +592,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
 
       try {
         const res = await api.post("/api/establecimientos", payload, {
-          spLabel: "sp_registrar_establecimiento_completo",
+          spLabel: "Registro de establecimiento",
         });
         const createdId = Number(payload.id_establecimiento);
         closeModal();
@@ -604,8 +601,8 @@ export async function renderModulo4(container, { onNavigate } = {}) {
       } catch (err) {
         showInlineAlert(alertBox, {
           tipo: "error",
-          titulo: "Error devuelto por sp_registrar_establecimiento_completo",
-          mensaje: err instanceof ApiClientError ? err.mensaje : "No se pudo registrar el establecimiento.",
+          titulo: "No se pudo registrar el establecimiento",
+          mensaje: err instanceof ApiClientError ? err.message : "Verifica los datos ingresados.",
           focus: true,
         });
         submitBtn.disabled = false;
@@ -613,18 +610,18 @@ export async function renderModulo4(container, { onNavigate } = {}) {
     });
   }
 
-  function showCreatedBanner(idEst, nombre, spMsg) {
+  function showCreatedBanner(idEst, nombre, msg) {
     el.recentBanner.innerHTML = `
       <div class="inline-alert inline-alert-ok" role="status">
         <div class="inline-alert-body">
-          <div class="inline-alert-title">${escapeHtml(spMsg)}</div>
+          <div class="inline-alert-title">${escapeHtml(msg)}</div>
           <div>
-            Registro <code class="mono">#${escapeHtml(idEst)}</code> (${escapeHtml(nombre)}) guardado en MySQL y auditado por <code class="mono">trg_establecimiento_after_insert</code>.
+            El establecimiento <strong>#${escapeHtml(idEst)} — ${escapeHtml(nombre)}</strong> quedó incorporado en el directorio comercial.
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">
-            <button type="button" class="btn btn-secondary btn-xs" id="m4-banner-ver">Ver Ficha #${escapeHtml(idEst)}</button>
-            <button type="button" class="btn btn-secondary btn-xs" id="m4-banner-filtrar">Filtrar por nombre</button>
-            ${typeof onNavigate === "function" ? `<button type="button" class="btn btn-emerald btn-xs" id="m4-banner-bitacora">Ver en Bitácora</button>` : ""}
+            <button type="button" class="btn btn-secondary btn-xs lg-interactive" id="m4-banner-ver">Ver Ficha #${escapeHtml(idEst)}</button>
+            <button type="button" class="btn btn-secondary btn-xs lg-interactive" id="m4-banner-filtrar">Filtrar por nombre</button>
+            ${typeof onNavigate === "function" ? `<button type="button" class="btn btn-emerald btn-xs lg-interactive" id="m4-banner-bitacora">Ver en Bitácora</button>` : ""}
           </div>
         </div>
         <button type="button" class="btn-icon btn-xs" id="m4-banner-close" aria-label="Ocultar aviso">${ICONS.clear}</button>
@@ -642,18 +639,18 @@ export async function renderModulo4(container, { onNavigate } = {}) {
   }
 
   // ==========================================================================
-  // MODAL DE EDICIÓN (sp_actualizar_establecimiento)
+  // MODAL DE EDICIÓN DE ESTABLECIMIENTO
   // ==========================================================================
   async function openEditModal(idEstablecimiento) {
     const { bodyEl, footerEl } = openModal({
-      kicker: `CALL sp_actualizar_establecimiento(${idEstablecimiento}, ...)`,
-      title: `Editar Establecimiento #${idEstablecimiento}`,
+      kicker: "Directorio Comercial · Edición",
+      title: `Editar establecimiento #${idEstablecimiento}`,
       size: "lg",
-      bodyHtml: renderLoading("Cargando ficha actual desde vw_establecimientos_detalle..."),
+      bodyHtml: renderLoading("Cargando información del establecimiento..."),
     });
 
     try {
-      const detail = await api.get(`/api/establecimientos/${idEstablecimiento}`);
+      const detail = await api.get(`/api/establecimientos/${encodeURIComponent(idEstablecimiento)}`);
       const est = detail.data.establecimiento;
 
       const perOcuOpts =
@@ -665,7 +662,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
       bodyEl.innerHTML = `
         <form id="m4-edit-form" class="form-grid" novalidate>
           <div class="field field-span-2">
-            <label for="e-nom">Nombre del Establecimiento <span class="req">*</span></label>
+            <label for="e-nom">Nombre Comercial <span class="req">*</span></label>
             <input id="e-nom" class="input" type="text" value="${escapeHtml(est.nom_estab || "")}" required />
           </div>
           <div class="field">
@@ -695,7 +692,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
             <input id="e-www" class="input" type="text" maxlength="100" value="${escapeHtml(est.www || "")}" />
           </div>
 
-          <div class="form-section-title field-span-full">Dirección Asociada</div>
+          <div class="form-section-title field-span-full">Domicilio Principal</div>
 
           <div class="field">
             <label for="e-num-ext">Número Exterior</label>
@@ -710,7 +707,7 @@ export async function renderModulo4(container, { onNavigate } = {}) {
             <select id="e-ent" class="select">${buildEntidadOptions(est.Clave_Entidad)}</select>
           </div>
           <div class="field">
-            <label for="e-mun">Municipio (filtrado por entidad)</label>
+            <label for="e-mun">Municipio</label>
             <select id="e-mun" class="select"></select>
           </div>
 
@@ -719,8 +716,8 @@ export async function renderModulo4(container, { onNavigate } = {}) {
       `;
 
       footerEl.innerHTML = `
-        <button id="e-cancel" type="button" class="btn btn-secondary">Cancelar</button>
-        <button id="e-save" type="submit" form="m4-edit-form" class="btn btn-primary">Guardar Cambios</button>
+        <button id="e-cancel" type="button" class="btn btn-secondary lg-interactive">Cancelar</button>
+        <button id="e-save" type="submit" form="m4-edit-form" class="btn btn-primary lg-interactive">Guardar Cambios</button>
       `;
       footerEl.hidden = false;
 
@@ -755,16 +752,16 @@ export async function renderModulo4(container, { onNavigate } = {}) {
         };
 
         try {
-          await api.put(`/api/establecimientos/${idEstablecimiento}`, payload, {
-            spLabel: "sp_actualizar_establecimiento",
+          await api.put(`/api/establecimientos/${encodeURIComponent(idEstablecimiento)}`, payload, {
+            spLabel: "Actualización de establecimiento",
           });
           closeModal();
           await loadEstablecimientos(state.page);
         } catch (err) {
           showInlineAlert(alertBox, {
             tipo: "error",
-            titulo: "Error devuelto por sp_actualizar_establecimiento",
-            mensaje: err instanceof ApiClientError ? err.mensaje : "No se pudo actualizar.",
+            titulo: "No se pudo actualizar el establecimiento",
+            mensaje: err instanceof ApiClientError ? err.message : "Verifica los datos ingresados.",
             focus: true,
           });
           saveBtn.disabled = false;
@@ -775,35 +772,42 @@ export async function renderModulo4(container, { onNavigate } = {}) {
       showInlineAlert(bodyEl, {
         tipo: "error",
         titulo: "No se pudo cargar el establecimiento",
-        mensaje: err instanceof ApiClientError ? err.mensaje : "Error inesperado.",
+        mensaje: err instanceof ApiClientError ? err.message : "Ocurrió un error al consultar la información.",
       });
     }
   }
 
   // ==========================================================================
-  // MODAL DE BAJA CONTROLADA (sp_eliminar_establecimiento)
+  // MODAL DE BAJA DE ESTABLECIMIENTO
   // ==========================================================================
   function openDeleteModal(idEstablecimiento) {
+    if (!canDelete()) {
+      showToast({
+        tipo: "error",
+        titulo: "Permiso insuficiente",
+        mensaje: "El perfil activo no cuenta con permiso para dar de baja registros. Selecciona el perfil Administrador.",
+      });
+      return;
+    }
     const row = state.rows.find((r) => Number(r.id_establecimiento) === idEstablecimiento);
     const { bodyEl, footerEl } = openModal({
-      kicker: `CALL sp_eliminar_establecimiento(${idEstablecimiento})`,
-      title: `Confirmar Baja de Establecimiento #${idEstablecimiento}`,
+      kicker: "Directorio Comercial · Baja de registro",
+      title: "Confirmar baja de establecimiento",
       bodyHtml: `
         <div class="inline-alert inline-alert-error">
           <div class="inline-alert-body">
-            <div class="inline-alert-title">Acción transaccional irreversible</div>
+            <div class="inline-alert-title">¿Deseas eliminar el establecimiento #${escapeHtml(idEstablecimiento)}?</div>
             <div>
-              Esta operación eliminará el establecimiento <strong>${escapeHtml(row?.nom_estab || `#${idEstablecimiento}`)}</strong>,
-              sus direcciones y sus detalles de vialidad asociados. El trigger
-              <code class="mono">trg_establecimiento_after_delete</code> registrará la instantánea <code class="mono">OLD</code> en <code class="mono">bitacora_auditoria</code>.
+              Esta acción dará de baja a <strong>${escapeHtml(row?.nom_estab || `#${idEstablecimiento}`)}</strong>,
+              junto con sus direcciones y vialidades asociadas.
             </div>
           </div>
         </div>
         <div id="m4-del-alert"></div>
       `,
       footerHtml: `
-        <button id="d-cancel" type="button" class="btn btn-secondary">Cancelar</button>
-        <button id="d-confirm" type="button" class="btn btn-danger">
+        <button id="d-cancel" type="button" class="btn btn-secondary lg-interactive">Cancelar</button>
+        <button id="d-confirm" type="button" class="btn btn-danger lg-interactive">
           ${ICONS.trash}
           <span>Confirmar Eliminación</span>
         </button>
@@ -817,16 +821,16 @@ export async function renderModulo4(container, { onNavigate } = {}) {
     confirmBtn.addEventListener("click", async () => {
       confirmBtn.disabled = true;
       try {
-        await api.delete(`/api/establecimientos/${idEstablecimiento}`, {
-          spLabel: "sp_eliminar_establecimiento",
+        await api.delete(`/api/establecimientos/${encodeURIComponent(idEstablecimiento)}`, {
+          spLabel: "Baja de establecimiento",
         });
         closeModal();
         await loadEstablecimientos(state.page);
       } catch (err) {
         showInlineAlert(delAlert, {
           tipo: "error",
-          titulo: "Error devuelto por sp_eliminar_establecimiento",
-          mensaje: err instanceof ApiClientError ? err.mensaje : "No se pudo eliminar.",
+          titulo: "No se pudo eliminar el establecimiento",
+          mensaje: err instanceof ApiClientError ? err.message : "No se pudo eliminar el registro.",
           focus: true,
         });
         confirmBtn.disabled = false;
@@ -835,25 +839,26 @@ export async function renderModulo4(container, { onNavigate } = {}) {
   }
 
   // ==========================================================================
-  // MODAL DE FICHA DETALLADA + GESTIÓN DE DIRECCIONES Y DETALLE_VIALIDAD
+  // MODAL DE FICHA DETALLADA + DOMICILIOS Y VIALIDADES
   // ==========================================================================
   async function openDetailModal(idEstablecimiento) {
     const { bodyEl, footerEl } = openModal({
-      kicker: `vw_establecimientos_detalle · detalle_vialidad`,
-      title: `Ficha del Establecimiento #${idEstablecimiento}`,
+      kicker: "Directorio Comercial · Expediente completo",
+      title: `Ficha del establecimiento #${idEstablecimiento}`,
       size: "xl",
-      bodyHtml: renderLoading("Cargando ficha completa, direcciones y vialidades..."),
-      footerHtml: `<button id="det-close" type="button" class="btn btn-secondary">Cerrar</button>`,
+      bodyHtml: renderLoading("Cargando ficha completa, domicilios y vialidades..."),
+      footerHtml: `<button id="det-close" type="button" class="btn btn-secondary lg-interactive">Cerrar</button>`,
     });
     footerEl.querySelector("#det-close").addEventListener("click", closeModal);
 
     async function refreshDetail() {
       try {
-        const res = await api.get(`/api/establecimientos/${idEstablecimiento}`);
+        const res = await api.get(`/api/establecimientos/${encodeURIComponent(idEstablecimiento)}`);
         const { establecimiento: e, direcciones, vialidades } = res.data;
+        const permiteBaja = canDelete();
 
         const dirOpts = direcciones
-          .map((d) => `<option value="${escapeHtml(d.id_direccion)}">Dir #${escapeHtml(d.id_direccion)} (${fmtText(d.Nombre_Municipio)})</option>`)
+          .map((d) => `<option value="${escapeHtml(d.id_direccion)}">Domicilio #${escapeHtml(d.id_direccion)} (${fmtText(d.Nombre_Municipio)})</option>`)
           .join("");
         const tipoViaOpts = catalogs.vialidades
           .map((v) => `<option value="${escapeHtml(v.id_tipo_vialidad)}">${escapeHtml(v.descripcion_vialidad)}</option>`)
@@ -863,26 +868,26 @@ export async function renderModulo4(container, { onNavigate } = {}) {
           <div class="detail-kv-grid">
             <div class="detail-kv-item"><span class="detail-kv-label">Nombre Comercial</span><span class="detail-kv-val"><strong>${fmtText(e.nom_estab)}</strong></span></div>
             <div class="detail-kv-item"><span class="detail-kv-label">Razón Social</span><span class="detail-kv-val">${fmtText(e.raz_social)}</span></div>
-            <div class="detail-kv-item"><span class="detail-kv-label">CLEE</span><span class="detail-kv-val mono">${fmtText(e.clee)}</span></div>
-            <div class="detail-kv-item"><span class="detail-kv-label">Actividad</span><span class="detail-kv-val">${fmtText(e.descripcion_actividad)}</span></div>
+            <div class="detail-kv-item"><span class="detail-kv-label">Clave CLEE</span><span class="detail-kv-val mono">${fmtText(e.clee)}</span></div>
+            <div class="detail-kv-item"><span class="detail-kv-label">Actividad Económica</span><span class="detail-kv-val">${fmtText(e.descripcion_actividad)}</span></div>
             <div class="detail-kv-item"><span class="detail-kv-label">Personal Ocupado</span><span class="detail-kv-val">${fmtText(e.per_ocu)}</span></div>
-            <div class="detail-kv-item"><span class="detail-kv-label">Tipo Unidad</span><span class="detail-kv-val">${fmtText(e.tipoUniEco)}</span></div>
+            <div class="detail-kv-item"><span class="detail-kv-label">Tipo de Unidad</span><span class="detail-kv-val">${fmtText(e.tipoUniEco)}</span></div>
             <div class="detail-kv-item"><span class="detail-kv-label">Teléfono</span><span class="detail-kv-val mono">${fmtText(e.telefono)}</span></div>
             <div class="detail-kv-item"><span class="detail-kv-label">Correo</span><span class="detail-kv-val">${fmtText(e.correoelec)}</span></div>
             <div class="detail-kv-item"><span class="detail-kv-label">Sitio Web</span><span class="detail-kv-val">${fmtText(e.www)}</span></div>
-            <div class="detail-kv-item"><span class="detail-kv-label">Fecha Alta</span><span class="detail-kv-val mono">${fmtText(e.fecha_alta)}</span></div>
+            <div class="detail-kv-item"><span class="detail-kv-label">Fecha de Alta</span><span class="detail-kv-val mono">${fmtText(e.fecha_alta)}</span></div>
           </div>
 
           <!-- Direcciones asociadas -->
           <div class="card">
             <div class="card-header">
-              <h3 class="card-title">Direcciones Asociadas (${direcciones.length})</h3>
+              <h3 class="card-title">Domicilios Registrados (${direcciones.length})</h3>
             </div>
             <div class="table-responsive">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>ID Dir.</th>
+                    <th>ID Dom.</th>
                     <th>Entidad / Municipio</th>
                     <th>Asentamiento</th>
                     <th>Núm. Ext / CP</th>
@@ -901,7 +906,12 @@ export async function renderModulo4(container, { onNavigate } = {}) {
                       <td class="cell-mono">Ext ${fmtText(d.numero_ext)} · CP ${fmtText(d.cod_postal)}</td>
                       <td class="cell-mono">${fmtText(d.latitud)}, ${fmtText(d.longitud)}</td>
                       <td class="cell-actions">
-                        <button type="button" class="btn btn-outline-danger btn-xs" data-del-dir="${escapeHtml(d.id_direccion)}">
+                        <button
+                          type="button"
+                          class="btn btn-outline-danger btn-xs lg-interactive"
+                          data-del-dir="${escapeHtml(d.id_direccion)}"
+                          ${permiteBaja ? "" : "disabled"}
+                        >
                           Eliminar
                         </button>
                       </td>
@@ -913,27 +923,27 @@ export async function renderModulo4(container, { onNavigate } = {}) {
             </div>
           </div>
 
-          <!-- Detalles de vialidad -->
+          <!-- Vialidades asociadas -->
           <div class="card">
             <div class="card-header">
-              <h3 class="card-title">Vialidades Registradas en <code class="mono">detalle_vialidad</code> (${vialidades.length})</h3>
+              <h3 class="card-title">Vialidades de Acceso (${vialidades.length})</h3>
             </div>
             <div class="card-body">
               <form id="det-add-via-form" class="toolbar" novalidate>
                 <div class="field field-sm">
-                  <label for="dv-dir">Dirección</label>
+                  <label for="dv-dir">Domicilio</label>
                   <select id="dv-dir" class="select">${dirOpts}</select>
                 </div>
                 <div class="field field-sm">
-                  <label for="dv-tipo">Tipo Vialidad</label>
+                  <label for="dv-tipo">Tipo de Vialidad</label>
                   <select id="dv-tipo" class="select">${tipoViaOpts}</select>
                 </div>
                 <div class="field">
-                  <label for="dv-nombre">Nombre de Vialidad (máx. 4 por dirección)</label>
-                  <input id="dv-nombre" class="input" type="text" placeholder="Ej. ENTRE CALLE XALAPA Y AV. AMÉRICAS" required />
+                  <label for="dv-nombre">Nombre de Vialidad (máx. 4 por domicilio)</label>
+                  <input id="dv-nombre" class="input" type="text" placeholder="Ej. Entre Calle Xalapa y Av. Américas" required />
                 </div>
                 <div class="toolbar-actions">
-                  <button type="submit" class="btn btn-emerald btn-sm">${ICONS.plus}<span>Agregar Vialidad</span></button>
+                  <button type="submit" class="btn btn-emerald btn-sm lg-interactive">${ICONS.plus}<span>Agregar Vialidad</span></button>
                 </div>
               </form>
               <div id="dv-alert" style="margin-top:8px;"></div>
@@ -945,8 +955,8 @@ export async function renderModulo4(container, { onNavigate } = {}) {
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>ID Detalle</th>
-                      <th>ID Dirección</th>
+                      <th>ID</th>
+                      <th>Domicilio</th>
                       <th>Tipo</th>
                       <th>Nombre de Vialidad</th>
                       <th class="text-right">Acción</th>
@@ -958,11 +968,16 @@ export async function renderModulo4(container, { onNavigate } = {}) {
                         (v) => `
                       <tr>
                         <td class="cell-mono">${fmtNum(v.id_detalle)}</td>
-                        <td class="cell-mono">${fmtNum(v.id_direccion)}</td>
+                        <td class="cell-mono">#${fmtNum(v.id_direccion)}</td>
                         <td><span class="badge badge-slate">${fmtText(v.tipo_vialidad)}</span></td>
                         <td>${escapeHtml(v.nombre_vialidad)}</td>
                         <td class="cell-actions">
-                          <button type="button" class="btn btn-outline-danger btn-xs" data-del-dv="${escapeHtml(v.id_detalle)}">Eliminar</button>
+                          <button
+                            type="button"
+                            class="btn btn-outline-danger btn-xs lg-interactive"
+                            data-del-dv="${escapeHtml(v.id_detalle)}"
+                            ${permiteBaja ? "" : "disabled"}
+                          >Eliminar</button>
                         </td>
                       </tr>`
                       )
@@ -989,14 +1004,14 @@ export async function renderModulo4(container, { onNavigate } = {}) {
                 id_tipo_vialidad: bodyEl.querySelector("#dv-tipo").value,
                 nombre_vialidad: bodyEl.querySelector("#dv-nombre").value,
               },
-              { spLabel: "sp_agregar_detalle_vialidad" }
+              { spLabel: "Registro de vialidad asociada" }
             );
             await refreshDetail();
           } catch (err) {
             showInlineAlert(dvAlert, {
               tipo: "error",
-              titulo: "Validación sp_agregar_detalle_vialidad",
-              mensaje: err instanceof ApiClientError ? err.mensaje : "No se pudo agregar.",
+              titulo: "No se pudo agregar la vialidad",
+              mensaje: err instanceof ApiClientError ? err.message : "Verifica los datos ingresados.",
               focus: true,
             });
           }
@@ -1005,14 +1020,14 @@ export async function renderModulo4(container, { onNavigate } = {}) {
         bodyEl.querySelectorAll("[data-del-dv]").forEach((btn) => {
           btn.addEventListener("click", async () => {
             try {
-              await api.delete(`/api/detalles-vialidad/${btn.dataset.delDv}`, {
-                spLabel: "sp_eliminar_detalle_vialidad",
+              await api.delete(`/api/detalles-vialidad/${encodeURIComponent(btn.dataset.delDv)}`, {
+                spLabel: "Baja de vialidad asociada",
               });
               await refreshDetail();
             } catch (err) {
               showInlineAlert(dvAlert, {
                 tipo: "error",
-                mensaje: err instanceof ApiClientError ? err.mensaje : "Error al eliminar vialidad.",
+                mensaje: err instanceof ApiClientError ? err.message : "No se pudo eliminar la vialidad.",
               });
             }
           });
@@ -1023,21 +1038,21 @@ export async function renderModulo4(container, { onNavigate } = {}) {
             if (direcciones.length <= 1) {
               showInlineAlert(dvAlert, {
                 tipo: "error",
-                titulo: "Aviso de integridad",
-                mensaje: "Para eliminar la única dirección del establecimiento, utilice 'Baja' del establecimiento completo.",
+                titulo: "Domicilio principal requerido",
+                mensaje: "Un establecimiento debe conservar al menos un domicilio. Para dar de baja todo el registro, utiliza el botón Eliminar en el directorio.",
               });
               return;
             }
             try {
-              await api.delete(`/api/direcciones/${btn.dataset.delDir}`, {
-                spLabel: "sp_eliminar_direccion",
+              await api.delete(`/api/direcciones/${encodeURIComponent(btn.dataset.delDir)}`, {
+                spLabel: "Baja de domicilio",
               });
               await refreshDetail();
               await loadEstablecimientos(state.page);
             } catch (err) {
               showInlineAlert(dvAlert, {
                 tipo: "error",
-                mensaje: err instanceof ApiClientError ? err.mensaje : "Error al eliminar dirección.",
+                mensaje: err instanceof ApiClientError ? err.message : "No se pudo eliminar el domicilio.",
               });
             }
           });
@@ -1046,8 +1061,8 @@ export async function renderModulo4(container, { onNavigate } = {}) {
         bodyEl.innerHTML = "";
         showInlineAlert(bodyEl, {
           tipo: "error",
-          titulo: "Error al cargar la ficha",
-          mensaje: err instanceof ApiClientError ? err.mensaje : "No se pudo consultar.",
+          titulo: "No se pudo cargar la ficha",
+          mensaje: err instanceof ApiClientError ? err.message : "Intenta nuevamente.",
         });
       }
     }
@@ -1055,7 +1070,6 @@ export async function renderModulo4(container, { onNavigate } = {}) {
     await refreshDetail();
   }
 
-  // Eventos barra de filtros principal
   el.fEnt.addEventListener("change", async () => {
     await populateMunicipiosSelect(el.fMun, el.fEnt.value);
     loadEstablecimientos(1);

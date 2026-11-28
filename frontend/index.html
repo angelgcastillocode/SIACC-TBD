@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-lg-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,7 +7,7 @@
   <link
     rel="icon"
     type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E40AF' stroke-width='2'%3E%3Cellipse cx='12' cy='5' rx='9' ry='3' fill='%23DBEAFE'/%3E%3Cpath d='M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5'/%3E%3Cpath d='M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3'/%3E%3C/svg%3E"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230284C7' stroke-width='2'%3E%3Cellipse cx='12' cy='5' rx='9' ry='3' fill='%23E0F2FE'/%3E%3Cpath d='M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5'/%3E%3Cpath d='M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3'/%3E%3C/svg%3E"
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,17 +15,21 @@
     href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
+  <link rel="stylesheet" href="/assets/liquid-glass.css" />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
-<body>
+<body class="lg-canvas">
+  <!-- Fondo fotográfico atmosférico fijo + velo degradado oscuro -->
+  <div class="siacc-bg-layer" aria-hidden="true"></div>
+
   <a class="skip-link" href="#main-content">Saltar al contenido principal</a>
 
   <div class="app-shell">
-    <!-- Backdrop para menú lateral en pantallas pequeñas -->
+    <!-- Backdrop para menú lateral en pantallas menores a 1024px -->
     <div id="sidebar-overlay" class="sidebar-overlay" hidden></div>
 
-    <!-- Barra lateral fija -->
-    <aside id="sidebar" class="sidebar" aria-label="Navegación principal de módulos">
+    <!-- Barra lateral oscura translúcida (Liquid Glass Obsidian) -->
+    <aside id="sidebar" class="sidebar lg-sidebar-dark" aria-label="Navegación principal de módulos">
       <div class="sidebar-brand">
         <div class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -36,25 +40,14 @@
         </div>
         <div class="brand-text">
           <span class="brand-acronym">SIACC</span>
-          <span class="brand-subtitle">Inteligencia Comercial &amp; DENUE</span>
+          <span class="brand-subtitle">Inteligencia Comercial</span>
         </div>
-        <button
-          id="sidebar-close-btn"
-          class="btn-icon sidebar-close-btn"
-          type="button"
-          aria-label="Cerrar menú de navegación"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
       </div>
 
       <nav class="sidebar-nav">
-        <div class="nav-group-label">Módulos Funcionales</div>
+        <div class="nav-group-label">Módulos Operativos</div>
 
-        <button class="nav-item active" type="button" data-route="modulo1" aria-current="page">
+        <button class="nav-item lg-interactive active" type="button" data-route="modulo1" aria-current="page">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon>
@@ -64,11 +57,11 @@
           </span>
           <span class="nav-copy">
             <span class="nav-title">1. Geografía y Territorio</span>
-            <span class="nav-meta">Entidad · Municipio · BETWEEN</span>
+            <span class="nav-meta">Entidades y municipios</span>
           </span>
         </button>
 
-        <button class="nav-item" type="button" data-route="modulo2">
+        <button class="nav-item lg-interactive" type="button" data-route="modulo2">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 19h16"></path>
@@ -79,11 +72,11 @@
           </span>
           <span class="nav-copy">
             <span class="nav-title">2. Infraestructura Urbana</span>
-            <span class="nav-meta">Vialidades · Asentamientos</span>
+            <span class="nav-meta">Vialidades y asentamientos</span>
           </span>
         </button>
 
-        <button class="nav-item" type="button" data-route="modulo3">
+        <button class="nav-item lg-interactive" type="button" data-route="modulo3">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="7" width="18" height="13" rx="2"></rect>
@@ -93,11 +86,11 @@
           </span>
           <span class="nav-copy">
             <span class="nav-title">3. Clasificación Económica</span>
-            <span class="nav-meta">Catálogo Actividad (SP)</span>
+            <span class="nav-meta">Catálogo de giros</span>
           </span>
         </button>
 
-        <button class="nav-item" type="button" data-route="modulo4">
+        <button class="nav-item lg-interactive" type="button" data-route="modulo4">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 9l1-4h16l1 4"></path>
@@ -108,13 +101,13 @@
           </span>
           <span class="nav-copy">
             <span class="nav-title">4. Establecimientos</span>
-            <span class="nav-meta">CRUD · Direcciones · Vialidad</span>
+            <span class="nav-meta">Directorio comercial</span>
           </span>
         </button>
 
-        <div class="nav-group-label nav-group-spaced">Trazabilidad y Control</div>
+        <div class="nav-group-label nav-group-spaced">Control y Supervisión</div>
 
-        <button class="nav-item" type="button" data-route="bitacora">
+        <button class="nav-item lg-interactive" type="button" data-route="bitacora">
           <span class="nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
@@ -123,45 +116,28 @@
           </span>
           <span class="nav-copy">
             <span class="nav-title">Bitácora de Auditoría</span>
-            <span class="nav-meta">Triggers OLD / NEW en vivo</span>
+            <span class="nav-meta">Historial de movimientos</span>
           </span>
         </button>
       </nav>
-
-      <div class="sidebar-footer">
-        <div class="sidebar-tech-card">
-          <div class="tech-row">
-            <span class="tech-label">Base de datos</span>
-            <code class="tech-value">bd_asentamientos</code>
-          </div>
-          <div class="tech-row">
-            <span class="tech-label">Motor</span>
-            <code class="tech-value">MySQL 8+ · InnoDB</code>
-          </div>
-          <div class="tech-row">
-            <span class="tech-label">Escritura</span>
-            <code class="tech-value">Stored Procedures</code>
-          </div>
-        </div>
-      </div>
     </aside>
 
     <!-- Área principal -->
     <div class="workspace">
-      <header class="topbar">
+      <header class="topbar lg-floating lg-refract">
         <div class="topbar-left">
           <button
             id="sidebar-open-btn"
-            class="btn-icon sidebar-open-btn"
+            class="btn-icon sidebar-toggle-btn lg-interactive"
             type="button"
-            aria-label="Abrir menú de navegación"
+            aria-label="Alternar panel de navegación"
             aria-controls="sidebar"
-            aria-expanded="false"
+            aria-expanded="true"
+            title="Mostrar u ocultar menú lateral"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="3" y1="6" x2="21" y2="6"></line>
-              <line x1="3" y1="12" x2="21" y2="12"></line>
-              <line x1="3" y1="18" x2="21" y2="18"></line>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+              <line x1="9" y1="4" x2="9" y2="20"></line>
             </svg>
           </button>
 
@@ -169,35 +145,32 @@
             <div class="topbar-breadcrumb">
               <span>SIACC</span>
               <span aria-hidden="true">/</span>
-              <span id="view-kicker" class="code-pill">Módulo 1</span>
+              <span id="view-kicker" class="code-pill">Módulo 1 · Territorio</span>
             </div>
-            <h1 id="view-title" class="topbar-title">Geografía y Territorialidad</h1>
+            <h1 id="view-title" class="topbar-title">Geografía y Territorio</h1>
           </div>
         </div>
 
         <div class="topbar-right">
           <div class="role-switch" id="role-switch">
             <label class="role-label" for="role-select">Perfil activo</label>
-            <div class="role-control">
-              <select id="role-select" class="select role-select" aria-describedby="role-perms">
-                <option value="consulta">Lector / Consulta</option>
-                <option value="operador">Operador / Capturista</option>
-                <option value="admin">Administrador</option>
-              </select>
-              <code id="role-db-user" class="role-db-user" title="Usuario MySQL real de la sesión">siacc_admin</code>
-            </div>
-            <div id="role-perms" class="role-perms" aria-live="polite"></div>
+            <select id="role-select" class="select role-select lg-input">
+              <option value="consulta">Lector / Consulta</option>
+              <option value="operador">Operador / Capturista</option>
+              <option value="admin">Administrador</option>
+            </select>
+            <div id="role-tooltip" class="role-tooltip lg-floating" role="tooltip" hidden></div>
           </div>
 
-          <div id="health-pill" class="health-pill health-checking" role="status" aria-live="polite">
+          <div id="health-pill" class="health-pill lg-pill health-checking" role="status" aria-live="polite">
             <span class="health-dot" aria-hidden="true"></span>
-            <span id="health-text" class="health-text">Verificando API...</span>
+            <span id="health-text" class="health-text">Conectando...</span>
             <button
               id="health-refresh-btn"
               class="health-refresh"
               type="button"
-              title="Comprobar conexión con /api/health"
-              aria-label="Comprobar conexión con la API y base de datos"
+              title="Actualizar estado del servicio"
+              aria-label="Actualizar estado del servicio"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="23 4 23 10 17 10"></polyline>
@@ -206,47 +179,32 @@
             </button>
           </div>
 
-          <button id="quick-bitacora-btn" class="btn btn-secondary btn-sm" type="button">
+          <button id="quick-bitacora-btn" class="btn btn-secondary btn-sm lg-interactive" type="button">
             <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
             </svg>
-            <span>Ver Auditoría</span>
+            <span>Bitácora</span>
           </button>
         </div>
       </header>
 
-      <!-- Barra de última respuesta de Stored Procedure (opcional y discreta, siempre visible cuando hubo llamada SP) -->
-      <div id="sp-telemetry-bar" class="sp-telemetry-bar" hidden>
-        <div class="sp-telemetry-inner">
-          <span id="sp-telemetry-badge" class="badge badge-ok">SP OK</span>
-          <code id="sp-telemetry-endpoint" class="sp-telemetry-endpoint"></code>
-          <span id="sp-telemetry-msg" class="sp-telemetry-msg"></span>
-        </div>
-        <button id="sp-telemetry-close" class="btn-icon btn-xs" type="button" aria-label="Ocultar aviso de procedimiento">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
-      </div>
-
       <main id="main-content" class="main-content" tabindex="-1">
         <div class="loading-panel">
           <span class="spinner" aria-hidden="true"></span>
-          <span>Cargando módulo SIACC...</span>
+          <span>Cargando módulo...</span>
         </div>
       </main>
     </div>
   </div>
 
-  <!-- Contenedor global de Toast Notifications -->
+  <!-- Contenedor global de Toast Notifications flotantes (Liquid Glass) -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
 
-  <!-- Modal reutilizable accesible -->
-  <div id="modal-backdrop" class="modal-backdrop" hidden>
+  <!-- Modal reutilizable accesible (Liquid Glass) -->
+  <div id="modal-backdrop" class="modal-backdrop lg-modal-backdrop" hidden>
     <div
       id="modal-dialog"
-      class="modal-dialog"
+      class="modal-dialog lg-modal"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
@@ -257,7 +215,7 @@
           <span id="modal-kicker" class="modal-kicker" hidden></span>
           <h2 id="modal-title" class="modal-title">Detalle</h2>
         </div>
-        <button id="modal-close-btn" class="btn-icon" type="button" aria-label="Cerrar ventana modal">
+        <button id="modal-close-btn" class="btn-icon lg-interactive" type="button" aria-label="Cerrar ventana">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -269,6 +227,35 @@
     </div>
   </div>
 
+  <!-- Filtros SVG de refracción progresiva Liquid Glass (nunca sobre tablas ni inputs) -->
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="0"
+    height="0"
+    aria-hidden="true"
+    focusable="false"
+    style="position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none;"
+  >
+    <defs>
+      <filter id="lg-refract" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="7" result="rawNoise" />
+        <feGaussianBlur in="rawNoise" stdDeviation="2.5" result="smoothNoise" />
+        <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="6" xChannelSelector="R" yChannelSelector="G" result="refracted" />
+        <feSpecularLighting in="smoothNoise" surfaceScale="1.2" specularConstant="0.24" specularExponent="28" lighting-color="#ffffff" result="specular">
+          <fePointLight x="-80" y="-120" z="180" />
+        </feSpecularLighting>
+        <feComposite in="specular" in2="SourceAlpha" operator="in" result="clippedSpecular" />
+        <feBlend in="refracted" in2="clippedSpecular" mode="screen" />
+      </filter>
+      <filter id="lg-refract-pill" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.015 0.02" numOctaves="2" seed="11" result="rawNoise" />
+        <feGaussianBlur in="rawNoise" stdDeviation="3" result="smoothNoise" />
+        <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="3.5" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </defs>
+  </svg>
+
+  <script src="/assets/liquid-glass-fx.js" defer></script>
   <script type="module" src="/js/app.js"></script>
 </body>
 </html>

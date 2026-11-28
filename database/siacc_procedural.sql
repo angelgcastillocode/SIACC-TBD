@@ -14,7 +14,7 @@
 
 USE bd_asentamientos;
 
-SET NAMES utf8mb4;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- ============================================================================
 -- SECCIÓN 0: ÍNDICES DE APOYO (idempotentes)
@@ -52,6 +52,9 @@ DELIMITER ;
 
 CALL sp_tmp_crear_indice('direccion',        'idx_direccion_establecimiento', '`id_establecimiento`');
 CALL sp_tmp_crear_indice('detalle_vialidad', 'idx_detalle_vialidad_direccion', '`id_direccion`');
+CALL sp_tmp_crear_indice('establecimiento',  'idx_establecimiento_codigo_act', '`codigo_act`');
+CALL sp_tmp_crear_indice('direccion',        'idx_direccion_ent_cp',           '`cve_ent`, `cod_postal`');
+CALL sp_tmp_crear_indice('detalle_vialidad', 'idx_detalle_vialidad_tipo',      '`tipo_vialidad`');
 
 DROP PROCEDURE IF EXISTS sp_tmp_crear_indice;
 
@@ -194,6 +197,95 @@ BEGIN
             'www',                OLD.www,
             'tipoUniEco',         OLD.tipoUniEco,
             'fecha_alta',         OLD.fecha_alta
+        ),
+        NULL,
+        USER(),
+        NOW()
+    );
+END //
+
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS trg_actividad_after_delete;
+DROP TRIGGER IF EXISTS trg_asentamiento_after_delete;
+DROP TRIGGER IF EXISTS trg_tipo_vialidad_after_delete;
+
+DELIMITER //
+
+CREATE TRIGGER trg_actividad_after_delete
+AFTER DELETE ON actividad
+FOR EACH ROW
+BEGIN
+    INSERT INTO bitacora_auditoria (
+        tabla_afectada,
+        id_registro,
+        accion,
+        datos_anteriores,
+        datos_nuevos,
+        usuario_bd,
+        fecha_hora
+    ) VALUES (
+        'actividad',
+        CAST(OLD.id_actividad AS CHAR),
+        'DELETE',
+        JSON_OBJECT(
+            'id_actividad',          OLD.id_actividad,
+            'descripcion_actividad', OLD.descripcion_actividad
+        ),
+        NULL,
+        USER(),
+        NOW()
+    );
+END //
+
+CREATE TRIGGER trg_asentamiento_after_delete
+AFTER DELETE ON asentamiento
+FOR EACH ROW
+BEGIN
+    INSERT INTO bitacora_auditoria (
+        tabla_afectada,
+        id_registro,
+        accion,
+        datos_anteriores,
+        datos_nuevos,
+        usuario_bd,
+        fecha_hora
+    ) VALUES (
+        'asentamiento',
+        CAST(OLD.id_asentamiento AS CHAR),
+        'DELETE',
+        JSON_OBJECT(
+            'id_asentamiento',     OLD.id_asentamiento,
+            'nombre_asentamiento', OLD.nombre_asentamiento,
+            'codigo_postal',       OLD.codigo_postal,
+            'Clave_Entidad',       OLD.Clave_Entidad,
+            'fecha_registro',      OLD.fecha_registro
+        ),
+        NULL,
+        USER(),
+        NOW()
+    );
+END //
+
+CREATE TRIGGER trg_tipo_vialidad_after_delete
+AFTER DELETE ON tipo_de_vialidad
+FOR EACH ROW
+BEGIN
+    INSERT INTO bitacora_auditoria (
+        tabla_afectada,
+        id_registro,
+        accion,
+        datos_anteriores,
+        datos_nuevos,
+        usuario_bd,
+        fecha_hora
+    ) VALUES (
+        'tipo_de_vialidad',
+        CAST(OLD.id_tipo_vialidad AS CHAR),
+        'DELETE',
+        JSON_OBJECT(
+            'id_tipo_vialidad',     OLD.id_tipo_vialidad,
+            'descripcion_vialidad', OLD.descripcion_vialidad
         ),
         NULL,
         USER(),
@@ -456,6 +548,349 @@ DELIMITER ;
 
 
 -- ----------------------------------------------------------------------------
+-- MÓDULO 2: Actualización controlada en `tipo_de_vialidad`
+-- ----------------------------------------------------------------------------
+DROP PROCEDURE IF EXISTS sp_actualizar_tipo_vialidad;
+
+DELIMITER //
+
+CREATE PROCEDURE sp_actualizar_tipo_vialidad(
+    IN p_id_tipo_vialidad   INT,
+    IN p_nueva_descripcion  VARCHAR(100)
+)
+proc_label: BEGIN
+    DECLARE v_existe      INT DEFAULT 0;
+    DECLARE v_existe_desc INT DEFAULT 0;
+    DECLARE v_errno       INT DEFAULT 0;
+    DECLARE v_errmsg      TEXT DEFAULT '';
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1
+            v_errno = MYSQL_ERRNO,
+            v_errmsg = MESSAGE_TEXT;
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('Error SQL (', v_errno, ') al actualizar tipo de vialidad: ', v_errmsg) AS mensaje;
+    END;
+
+    START TRANSACTION;
+
+    IF p_id_tipo_vialidad IS NULL OR p_nueva_descripcion IS NULL OR TRIM(p_nueva_descripcion) = '' THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            'Debe proporcionar un id_tipo_vialidad válido y una descripción no vacía.' AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    SELECT COUNT(*) INTO v_existe
+    FROM tipo_de_vialidad
+    WHERE id_tipo_vialidad = p_id_tipo_vialidad;
+
+    IF v_existe = 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('No existe ningún tipo de vialidad con id_tipo_vialidad = ', p_id_tipo_vialidad, '.') AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    SELECT COUNT(*) INTO v_existe_desc
+    FROM tipo_de_vialidad
+    WHERE UPPER(TRIM(descripcion_vialidad)) = UPPER(TRIM(p_nueva_descripcion))
+      AND id_tipo_vialidad <> p_id_tipo_vialidad;
+
+    IF v_existe_desc > 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            'Operación rechazada: ya existe otro tipo de vialidad con esa descripción.' AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    UPDATE tipo_de_vialidad
+    SET descripcion_vialidad = UPPER(TRIM(p_nueva_descripcion))
+    WHERE id_tipo_vialidad = p_id_tipo_vialidad;
+
+    COMMIT;
+
+    SELECT
+        'OK' AS estatus,
+        CONCAT('Tipo de vialidad ', p_id_tipo_vialidad, ' actualizado correctamente.') AS mensaje;
+END //
+
+DELIMITER ;
+
+
+-- ----------------------------------------------------------------------------
+-- MÓDULO 2: Baja controlada en `tipo_de_vialidad` con blindaje referencial
+-- ----------------------------------------------------------------------------
+DROP PROCEDURE IF EXISTS sp_eliminar_tipo_vialidad;
+
+DELIMITER //
+
+CREATE PROCEDURE sp_eliminar_tipo_vialidad(
+    IN p_id_tipo_vialidad INT
+)
+proc_label: BEGIN
+    DECLARE v_existe      INT DEFAULT 0;
+    DECLARE v_en_uso      INT DEFAULT 0;
+    DECLARE v_descripcion VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL;
+    DECLARE v_errno       INT DEFAULT 0;
+    DECLARE v_errmsg      TEXT DEFAULT '';
+
+    DECLARE EXIT HANDLER FOR 1451
+    BEGIN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            'No se puede eliminar este tipo de vialidad porque está en uso por vialidades de establecimientos.' AS mensaje;
+    END;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1
+            v_errno = MYSQL_ERRNO,
+            v_errmsg = MESSAGE_TEXT;
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('Error SQL (', v_errno, ') al eliminar tipo de vialidad: ', v_errmsg) AS mensaje;
+    END;
+
+    START TRANSACTION;
+
+    IF p_id_tipo_vialidad IS NULL OR p_id_tipo_vialidad <= 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            'Debe proporcionar un id_tipo_vialidad válido.' AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    SELECT COUNT(*), MAX(descripcion_vialidad)
+    INTO v_existe, v_descripcion
+    FROM tipo_de_vialidad
+    WHERE id_tipo_vialidad = p_id_tipo_vialidad;
+
+    IF v_existe = 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('No existe ningún tipo de vialidad con id_tipo_vialidad = ', p_id_tipo_vialidad, '.') AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    SELECT EXISTS(
+        SELECT 1
+        FROM detalle_vialidad dv
+        WHERE UPPER(TRIM(dv.tipo_vialidad)) = UPPER(TRIM(v_descripcion))
+        LIMIT 1
+    ) INTO v_en_uso;
+
+    IF v_en_uso > 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('No se puede eliminar este tipo de vialidad (#', p_id_tipo_vialidad, ' - ', v_descripcion,
+                   ') porque está en uso por direcciones o establecimientos.') AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    DELETE FROM tipo_de_vialidad
+    WHERE id_tipo_vialidad = p_id_tipo_vialidad;
+
+    COMMIT;
+
+    SELECT
+        'OK' AS estatus,
+        CONCAT('Tipo de vialidad ', p_id_tipo_vialidad, ' (', v_descripcion, ') eliminado correctamente.') AS mensaje;
+END //
+
+DELIMITER ;
+
+
+-- ----------------------------------------------------------------------------
+-- MÓDULO 2: Actualización controlada en `asentamiento`
+-- ----------------------------------------------------------------------------
+DROP PROCEDURE IF EXISTS sp_actualizar_asentamiento;
+
+DELIMITER //
+
+CREATE PROCEDURE sp_actualizar_asentamiento(
+    IN p_id_asentamiento     INT,
+    IN p_nombre_asentamiento VARCHAR(150),
+    IN p_codigo_postal       VARCHAR(10),
+    IN p_clave_entidad       INT
+)
+proc_label: BEGIN
+    DECLARE v_existe INT DEFAULT 0;
+    DECLARE v_errno  INT DEFAULT 0;
+    DECLARE v_errmsg TEXT DEFAULT '';
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1
+            v_errno = MYSQL_ERRNO,
+            v_errmsg = MESSAGE_TEXT;
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('Error SQL (', v_errno, ') al actualizar asentamiento: ', v_errmsg) AS mensaje;
+    END;
+
+    START TRANSACTION;
+
+    IF p_id_asentamiento IS NULL OR p_nombre_asentamiento IS NULL OR TRIM(p_nombre_asentamiento) = '' THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            'Debe proporcionar un id_asentamiento válido y un nombre de asentamiento no vacío.' AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    SELECT COUNT(*) INTO v_existe
+    FROM asentamiento
+    WHERE id_asentamiento = p_id_asentamiento;
+
+    IF v_existe = 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('No existe ningún asentamiento con id_asentamiento = ', p_id_asentamiento, '.') AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    IF p_clave_entidad IS NOT NULL THEN
+        SELECT COUNT(*) INTO v_existe
+        FROM entidad
+        WHERE Clave_Entidad = p_clave_entidad;
+
+        IF v_existe = 0 THEN
+            ROLLBACK;
+            SELECT
+                'ERROR' AS estatus,
+                CONCAT('La entidad con Clave_Entidad ', p_clave_entidad, ' no existe.') AS mensaje;
+            LEAVE proc_label;
+        END IF;
+    END IF;
+
+    UPDATE asentamiento
+    SET
+        nombre_asentamiento = TRIM(p_nombre_asentamiento),
+        codigo_postal       = p_codigo_postal,
+        Clave_Entidad       = COALESCE(p_clave_entidad, Clave_Entidad)
+    WHERE id_asentamiento = p_id_asentamiento;
+
+    COMMIT;
+
+    SELECT
+        'OK' AS estatus,
+        CONCAT('Asentamiento ', p_id_asentamiento, ' actualizado correctamente.') AS mensaje;
+END //
+
+DELIMITER ;
+
+
+-- ----------------------------------------------------------------------------
+-- MÓDULO 2: Baja controlada en `asentamiento` con blindaje referencial
+-- ----------------------------------------------------------------------------
+DROP PROCEDURE IF EXISTS sp_eliminar_asentamiento;
+
+DELIMITER //
+
+CREATE PROCEDURE sp_eliminar_asentamiento(
+    IN p_id_asentamiento INT
+)
+proc_label: BEGIN
+    DECLARE v_existe  INT DEFAULT 0;
+    DECLARE v_en_uso  INT DEFAULT 0;
+    DECLARE v_nombre  VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL;
+    DECLARE v_cp      VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL;
+    DECLARE v_entidad INT DEFAULT NULL;
+    DECLARE v_errno   INT DEFAULT 0;
+    DECLARE v_errmsg  TEXT DEFAULT '';
+
+    DECLARE EXIT HANDLER FOR 1451
+    BEGIN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            'No se puede eliminar este asentamiento porque está en uso por direcciones o establecimientos.' AS mensaje;
+    END;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1
+            v_errno = MYSQL_ERRNO,
+            v_errmsg = MESSAGE_TEXT;
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('Error SQL (', v_errno, ') al eliminar asentamiento: ', v_errmsg) AS mensaje;
+    END;
+
+    START TRANSACTION;
+
+    IF p_id_asentamiento IS NULL OR p_id_asentamiento <= 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            'Debe proporcionar un id_asentamiento válido.' AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    SELECT COUNT(*), MAX(nombre_asentamiento), MAX(codigo_postal), MAX(Clave_Entidad)
+    INTO v_existe, v_nombre, v_cp, v_entidad
+    FROM asentamiento
+    WHERE id_asentamiento = p_id_asentamiento;
+
+    IF v_existe = 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('No existe ningún asentamiento con id_asentamiento = ', p_id_asentamiento, '.') AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    -- Validar integridad referencial contra direcciones / establecimientos asociados
+    SELECT EXISTS(
+        SELECT 1
+        FROM direccion d
+        WHERE d.id_direccion = p_id_asentamiento
+           OR (d.cve_ent = v_entidad
+               AND UPPER(TRIM(d.nomb_asent)) = UPPER(TRIM(v_nombre))
+               AND (v_cp IS NULL OR TRIM(v_cp) = ''
+                    OR d.cod_postal IS NULL OR TRIM(d.cod_postal) = ''
+                    OR TRIM(d.cod_postal) = TRIM(v_cp)))
+        LIMIT 1
+    ) INTO v_en_uso;
+
+    IF v_en_uso > 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('No se puede eliminar este asentamiento (#', p_id_asentamiento, ' - ', v_nombre,
+                   ') porque está en uso por direcciones o establecimientos.') AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    DELETE FROM asentamiento
+    WHERE id_asentamiento = p_id_asentamiento;
+
+    COMMIT;
+
+    SELECT
+        'OK' AS estatus,
+        CONCAT('Asentamiento ', p_id_asentamiento, ' (', v_nombre, ') eliminado correctamente.') AS mensaje;
+END //
+
+DELIMITER ;
+
+
+-- ----------------------------------------------------------------------------
 -- MÓDULO 3: Alta segura en `actividad` (validación previa de duplicados)
 -- ----------------------------------------------------------------------------
 DROP PROCEDURE IF EXISTS sp_insertar_actividad_segura;
@@ -610,6 +1045,101 @@ proc_label: BEGIN
     SELECT
         'OK' AS estatus,
         CONCAT('Actividad ', p_id_actividad, ' actualizada correctamente.') AS mensaje;
+END //
+
+DELIMITER ;
+
+
+-- ----------------------------------------------------------------------------
+-- MÓDULO 3: Baja controlada en `actividad` con blindaje referencial
+-- ----------------------------------------------------------------------------
+DROP PROCEDURE IF EXISTS sp_eliminar_actividad;
+
+DELIMITER //
+
+CREATE PROCEDURE sp_eliminar_actividad(
+    IN p_id_actividad INT
+)
+proc_label: BEGIN
+    DECLARE v_existe      INT DEFAULT 0;
+    DECLARE v_en_uso      INT DEFAULT 0;
+    DECLARE v_descripcion VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL;
+    DECLARE v_codigo_str  VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL;
+    DECLARE v_errno       INT DEFAULT 0;
+    DECLARE v_errmsg      TEXT DEFAULT '';
+
+    DECLARE EXIT HANDLER FOR 1451
+    BEGIN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            'No se puede eliminar esta actividad porque tiene establecimientos registrados.' AS mensaje;
+    END;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1
+            v_errno = MYSQL_ERRNO,
+            v_errmsg = MESSAGE_TEXT;
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('Error SQL (', v_errno, ') al eliminar actividad: ', v_errmsg) AS mensaje;
+    END;
+
+    START TRANSACTION;
+
+    IF p_id_actividad IS NULL OR p_id_actividad <= 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            'Debe proporcionar un id_actividad válido.' AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    SELECT COUNT(*), MAX(descripcion_actividad)
+    INTO v_existe, v_descripcion
+    FROM actividad
+    WHERE id_actividad = p_id_actividad;
+
+    IF v_existe = 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('No existe ninguna actividad con id_actividad = ', p_id_actividad, '.') AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    -- Validar integridad referencial contra establecimientos asociados
+    SET v_codigo_str = CAST(p_id_actividad AS CHAR);
+
+    SELECT EXISTS(
+        SELECT 1
+        FROM establecimiento e
+        WHERE e.codigo_act = v_codigo_str
+           OR (p_id_actividad BETWEEN 1 AND 71
+               AND CHAR_LENGTH(e.codigo_act) >= 6
+               AND ((CAST(e.codigo_act AS UNSIGNED) % 71) + 1) = p_id_actividad)
+        LIMIT 1
+    ) INTO v_en_uso;
+
+    IF v_en_uso > 0 THEN
+        ROLLBACK;
+        SELECT
+            'ERROR' AS estatus,
+            CONCAT('No se puede eliminar esta actividad (#', p_id_actividad, ' - ', v_descripcion,
+                   ') porque tiene establecimientos registrados.') AS mensaje;
+        LEAVE proc_label;
+    END IF;
+
+    DELETE FROM actividad
+    WHERE id_actividad = p_id_actividad;
+
+    COMMIT;
+
+    SELECT
+        'OK' AS estatus,
+        CONCAT('Actividad ', p_id_actividad, ' (', v_descripcion, ') eliminada correctamente.') AS mensaje;
 END //
 
 DELIMITER ;

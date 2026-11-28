@@ -32,7 +32,17 @@ def _status_for_error(mensaje):
     if low.startswith("error sql"):
         m = re.search(r"\((\d+)\)", mensaje)
         return 409 if m and int(m.group(1)) in _CONSTRAINT_ERRNOS else 500
-    if "ya existe" in low:
+    if any(
+        k in low
+        for k in (
+            "ya existe",
+            "no se puede eliminar",
+            "en uso",
+            "establecimientos registrados",
+            "registros asociados",
+            "dependencia",
+        )
+    ):
         return 409
     if "no existe" in low:
         return 404

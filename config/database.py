@@ -34,6 +34,7 @@ ROLE_USERS = {
     "operador": "siacc_capturista",
     "admin": "siacc_admin",
 }
+ROLES_CON_BAJAS = {"admin"}
 
 _pools = {}
 _pool_lock = threading.Lock()
@@ -53,6 +54,18 @@ def current_role():
             f"Perfil '{raw}' no válido en la cabecera {ROLE_HEADER}. "
             f"Use: {', '.join(ROLE_USERS)}.",
             400,
+        )
+    return role
+
+
+def require_bajas_permission():
+    """Valida que el perfil activo tenga permiso de Bajas (HTTP 403 si no lo tiene)."""
+    role = current_role()
+    if role is not None and role not in ROLES_CON_BAJAS:
+        raise ApiError(
+            f"Acceso denegado: el perfil '{role}' no tiene permiso de Bajas. "
+            "Esta operación está restringida al perfil Administrador (siacc_admin).",
+            403,
         )
     return role
 

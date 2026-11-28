@@ -1,5 +1,5 @@
 /**
- * Helpers compartidos de UI, seguridad XSS (escapeHtml), paginación, modales e iconos SVG.
+ * Helpers compartidos de interfaz, sanitización XSS, paginación, modales e iconos SVG.
  */
 
 export const ICONS = {
@@ -58,7 +58,7 @@ export function debounce(fn, waitMs = 320) {
   };
 }
 
-export function renderLoading(texto = "Consultando MySQL...") {
+export function renderLoading(texto = "Cargando información...") {
   return `
     <div class="loading-panel">
       <span class="spinner" aria-hidden="true"></span>
@@ -67,7 +67,7 @@ export function renderLoading(texto = "Consultando MySQL...") {
   `;
 }
 
-export function renderEmpty(titulo = "Sin resultados", detalle = "Ajuste los filtros e intente nuevamente.") {
+export function renderEmpty(titulo = "Sin resultados", detalle = "Ajusta los criterios de búsqueda e intenta nuevamente.") {
   return `
     <div class="empty-state">
       <strong>${escapeHtml(titulo)}</strong>
@@ -76,9 +76,6 @@ export function renderEmpty(titulo = "Sin resultados", detalle = "Ajuste los fil
   `;
 }
 
-/**
- * Muestra un mensaje de resultado SP / validación en un contenedor inline y opcionalmente enfoca.
- */
 export function showInlineAlert(container, { tipo = "ok", titulo = "", mensaje = "", focus = false }) {
   if (!container) return;
   if (!mensaje) {
@@ -106,10 +103,6 @@ export function showInlineAlert(container, { tipo = "ok", titulo = "", mensaje =
   }
 }
 
-/**
- * Renderiza barra de paginación compatible tanto con `{ total, pagina, limite }`
- * como con `{ pagina, limite, hay_mas }` (usado en vw_establecimientos_detalle).
- */
 export function renderPagination(container, state, onPageChange) {
   if (!container) return;
   const page = state.pagina || 1;
@@ -121,19 +114,19 @@ export function renderPagination(container, state, onPageChange) {
   const canNext = hasTotal ? page < totalPages : Boolean(state.hay_mas);
 
   const resumen = hasTotal
-    ? `Página <strong>${page}</strong> de <strong>${fmtNum(totalPages)}</strong> · ${fmtNum(state.total)} registro(s) en total`
-    : `Página <strong>${page}</strong> · Mostrando <strong>${count}</strong> registro(s)${canNext ? " (hay más resultados)" : ""}`;
+    ? `Página <strong>${page}</strong> de <strong>${fmtNum(totalPages)}</strong> · ${fmtNum(state.total)} registro(s)`
+    : `Página <strong>${page}</strong> · Mostrando <strong>${count}</strong> registro(s)${canNext ? " (hay más disponibles)" : ""}`;
 
   container.innerHTML = `
     <div class="pagination-bar">
       <div>${resumen}</div>
       <div class="pagination-controls">
-        <button type="button" class="btn btn-secondary btn-sm" data-page="${page - 1}" ${canPrev ? "" : "disabled"}>
+        <button type="button" class="btn btn-secondary btn-sm lg-interactive" data-page="${page - 1}" ${canPrev ? "" : "disabled"}>
           ${ICONS.chevronLeft}
           <span>Anterior</span>
         </button>
         <span class="cell-mono">Pág. ${page}</span>
-        <button type="button" class="btn btn-secondary btn-sm" data-page="${page + 1}" ${canNext ? "" : "disabled"}>
+        <button type="button" class="btn btn-secondary btn-sm lg-interactive" data-page="${page + 1}" ${canNext ? "" : "disabled"}>
           <span>Siguiente</span>
           ${ICONS.chevronRight}
         </button>
@@ -150,7 +143,7 @@ export function renderPagination(container, state, onPageChange) {
 }
 
 // ============================================================================
-// Gestor de Modal Accesible (Escape, backdrop, focus return)
+// Gestor de Modal Accesible (Liquid Glass)
 // ============================================================================
 let lastFocusedElement = null;
 let onCloseCallback = null;
@@ -184,7 +177,7 @@ export function openModal({ kicker = "", title = "", bodyHtml = "", footerHtml =
   lastFocusedElement = document.activeElement;
   onCloseCallback = onClose;
 
-  dialog.className = "modal-dialog" + (size ? ` modal-${size}` : "");
+  dialog.className = "modal-dialog lg-modal" + (size ? ` modal-${size}` : "");
   if (kicker) {
     kickerEl.textContent = kicker;
     kickerEl.hidden = false;
